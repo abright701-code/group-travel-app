@@ -1,0 +1,53 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { defaultWeight, weightFor } from "../lib/weights.ts";
+import { slotsForDay, type MealDefaults, type MealRow } from "../lib/meals.ts";
+import { dateRange, fmtTime, tripDays } from "../lib/dates.ts";
+
+const D: MealDefaults = {
+  breakfast: { on: true, time: "08:30" }, brunch: { on: false, time: "10:30" },
+  lunch: { on: true, time: "12:30" }, dinner: { on: true, time: "18:30" },
+};
+const row = (p: Partial<MealRow>): MealRow => ({ id: "x", trip_id: "t", day: "2026-07-18", meal_type: "dinner", enabled: null, time: null, label: null, title: null, mode: null, owner_person_id: null, owner_household_id: null, cleanup_person_id: null, eater_ids: null, recipe_url: null, notes: null, est_cost_cents: null, restaurant_name: null, restaurant_address: null, restaurant_url: null, menu_url: null, restaurant_hours: null, order_how: null, order_fulfillment: null, pay_mode: "each_household", ...p });
+
+test("weights by age on trip start", () => {
+  assert.equal(defaultWeight(null, "2026-07-16"), 1);
+  assert.equal(defaultWeight("2026-01-01", "2026-07-16"), 0);      // under 1
+  assert.equal(defaultWeight("2025-07-16", "2026-07-16"), 0.5);    // turns 1 that day
+  assert.equal(defaultWeight("2020-07-17", "2026-07-16"), 0.5);    // still 5
+  assert.equal(defaultWeight("2020-07-16", "2026-07-16"), 1);      // turns 6
+  assert.equal(weightFor({ birth_date: "2024-01-01" }, "2026-07-16", 1), 1); // override wins
+  assert.equal(weightFor({ birth_date: "2024-01-01" }, "2026-07-16", null), 0.5);
+});
+
+test("default meal slots", () => {
+  const s = slotsForDay("2026-07-18", D, []);
+  assert.deepEqual(s.filter((x) => x.enabled).map((x) => x.type), ["breakfast", "lunch", "dinner"]);
+});
+
+test("brunch skips breakfast and lunch, either can come back", () => {
+  let s = slotsForDay("2026-07-18", D, [row({ meal_type: "brunch", enabled: true })]);
+  assert.deepEqual(s.filter((x) => x.enabled).map((x) => x.type), ["brunch", "dinner"]);
+  s = slotsForDay("2026-07-18", D, [row({ meal_type: "brunch", enabled: true }), row({ id: "y", meal_type: "lunch", enabled: true })]);
+  assert.deepEqual(s.filter((x) => x.enabled).map((x) => x.type), ["brunch", "lunch", "dinner"]);
+});
+
+test("per-day move and rename only affect that day", () => {
+  const rows = [row({ meal_type: "lunch", time: "14:30", label: "Late lunch" })];
+  const sat = slotsForDay("2026-07-18", D, rows).find((x) => x.type === "lunch")!;
+  assert.equal(sat.time, "14:30"); assert.equal(sat.name, "Late lunch"); assert.equal(sat.changed, true);
+  const sun = slotsForDay("2026-07-19", D, rows).find((x) => x.type === "lunch")!;
+  assert.equal(sun.time, "12:30"); assert.equal(sun.changed, false);
+});
+
+test("claiming without changes isn't marked changed", () => {
+  const s = slotsForDay("2026-07-18", D, [row({ owner_person_id: "p1", title: "Tacos" })]).find((x) => x.type === "dinner")!;
+  assert.equal(s.changed, false);
+});
+
+test("dates", () => {
+  assert.deepEqual(tripDays("2026-07-30", "2026-08-02"), ["2026-07-30", "2026-07-31", "2026-08-01", "2026-08-02"]);
+  assert.equal(dateRange("2026-07-16", "2026-07-19"), "Jul 16 to 19");
+  assert.equal(dateRange("2026-07-30", "2026-08-02"), "Jul 30 to Aug 2");
+  assert.equal(fmtTime("18:30:00"), "6:30 PM"); assert.equal(fmtTime("12:00"), "12 PM"); assert.equal(fmtTime("00:15"), "12:15 AM");
+});
