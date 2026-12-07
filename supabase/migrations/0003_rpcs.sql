@@ -55,7 +55,10 @@ begin
   if not public.is_trip_organizer(p_trip) then raise exception 'only organizers can invite'; end if;
   if p_existing_household is not null then
     h := p_existing_household;
-    if not exists (select 1 from public.households where id = h) then raise exception 'household not found'; end if;
+    -- only households you've shared a trip with
+    if not exists (select 1 from public.trip_households th where th.household_id = h and public.is_trip_member(th.trip_id)) then
+      raise exception 'household not found';
+    end if;
   else
     insert into public.households (name, created_by) values (p_household_name, auth.uid()) returning id into h;
     for x in select * from jsonb_array_elements(p_people) loop
@@ -77,6 +80,9 @@ language plpgsql security definer set search_path = public as $$
 declare tok text;
 begin
   if not public.is_trip_organizer(p_trip) then raise exception 'only organizers can invite'; end if;
+  if not exists (select 1 from public.trip_households where trip_id = p_trip and household_id = p_household) then
+    raise exception 'That household is not on this trip';
+  end if;
   update public.invites set revoked = true where trip_id = p_trip and household_id = p_household;
   insert into public.invites (trip_id, household_id, created_by) values (p_trip, p_household, auth.uid()) returning token into tok;
   return tok;

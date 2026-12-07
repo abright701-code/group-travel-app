@@ -258,7 +258,7 @@ create policy "drafts insert" on public.drafts for insert to authenticated
 create policy "drafts update" on public.drafts for update to authenticated
   using (public.is_trip_member(trip_id) and (author_id = public.my_person_id() or public.is_trip_organizer(trip_id)))
   with check (public.is_trip_member(trip_id));
-create policy "drafts delete" on public.drafts for delete to authenticated
+create policy "drafts remove" on public.drafts for delete to authenticated
   using (author_id = public.my_person_id() and status = 'private');
 
 alter table public.draft_items enable row level security;
