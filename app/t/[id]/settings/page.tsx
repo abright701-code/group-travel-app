@@ -1,13 +1,15 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { sb, friendly } from "@/lib/supabase.ts";
 import { useTripCtx } from "@/lib/tripctx.tsx";
-import { dayShort, fmtTime, monthDay, tripDays } from "@/lib/dates.ts";
+import { dateRange, dayShort, fmtTime, monthDay, tripDays } from "@/lib/dates.ts";
+import { DateRange } from "@/components/daterange.tsx";
+import { InvitePeople } from "@/components/invite.tsx";
 import { MEAL_NAMES, MEAL_TYPES, slotsForDay, type MealDefaults } from "@/lib/meals.ts";
 import type { Block } from "@/lib/trip.ts";
-import { Avatar, Field, IconPlus, IconTrash, Sheet, Switch, TopBar, useToast } from "@/components/ui.tsx";
+import { Avatar, AvatarStack, Field, IconChevron, IconPlus, IconTrash, Sheet, Switch, TopBar, useToast } from "@/components/ui.tsx";
 
 export default function SettingsPage() {
   const { data, reload } = useTripCtx();
@@ -18,6 +20,9 @@ export default function SettingsPage() {
   const [d, setD] = useState({ name: trip.name, location: trip.location ?? "", start: trip.start_date, end: trip.end_date, ideas: trip.ideas_close ?? "", voting: trip.voting_ends ?? "", draft: trip.draft_due ?? "", approval: trip.approval_due ?? "" });
   const [defaults, setDefaults] = useState<MealDefaults>(trip.meal_defaults);
   const [blockSheet, setBlockSheet] = useState<Block | "new" | null>(null);
+  const [inviting, setInviting] = useState(false);
+  const [editDates, setEditDates] = useState(false);
+  const onTrip = useMemo(() => new Set(data.members.map((m) => m.id)), [data.members]);
   useEffect(() => { setDefaults(trip.meal_defaults); }, [trip.meal_defaults]);
 
   async function saveTrip() {
@@ -37,7 +42,7 @@ export default function SettingsPage() {
 
   async function leaveTrip() {
     if (!confirm("Leave this trip? Your household stays on it.")) return;
-    const { error } = await sb().from("trip_people").delete().eq("trip_id", trip.id).eq("person_id", data.myPersonId!);
+    const { error } = await sb().rpc("remove_from_trip", { p_trip: trip.id, p_person: data.myPersonId });
     if (error) toast(friendly(error)); else router.replace("/");
   }
   async function deleteTrip() {
@@ -53,13 +58,32 @@ export default function SettingsPage() {
       <TopBar back={`/t/${trip.id}`} title="Trip settings" sub={org ? "You're an organizer" : "Only organizers can change most of these"} />
       <div className="stack">
         <div className="card">
+          <div className="between">
+            <div className="h-card">People</div>
+            <Link href={`/t/${trip.id}/people`} className="row sub" style={{ gap: 2, textDecoration: "none", fontWeight: 600 }}>Manage<IconChevron size={16} color="#5C675E" /></Link>
+          </div>
+          <div className="row">
+            <AvatarStack people={data.members} max={8} />
+            <span className="sub">{data.members.length} people · {data.groups.length} households</span>
+          </div>
+          {org ? <button className="btn" onClick={() => setInviting(true)}><IconPlus size={18} color="#fff" width={2.2} />Invite people</button>
+            : <Link className="btn soft" href={`/t/${trip.id}/household`}>Your household</Link>}
+        </div>
+        <div className="card">
           <div className="h-card">Dates and place</div>
           <Field label="Trip name"><input className="input" value={d.name} disabled={!org} onChange={(e) => setD({ ...d, name: e.target.value })} /></Field>
           <Field label="Where"><input className="input" value={d.location} disabled={!org} onChange={(e) => setD({ ...d, location: e.target.value })} /></Field>
-          <div className="grid2">
-            <Field label="Starts"><input className="input" type="date" value={d.start} disabled={!org} onChange={(e) => setD({ ...d, start: e.target.value })} /></Field>
-            <Field label="Ends"><input className="input" type="date" value={d.end} disabled={!org} onChange={(e) => setD({ ...d, end: e.target.value })} /></Field>
-          </div>
+          {org && editDates ? (
+            <DateRange start={d.start} end={d.end} onChange={(s0, e0) => setD({ ...d, start: s0, end: e0 })} />
+          ) : (
+            <div className="field">
+              <span className="label">Dates</span>
+              <button type="button" className="input" style={{ textAlign: "left" }} disabled={!org} onClick={() => setEditDates(true)}>
+                {d.start && d.end ? dateRange(d.start, d.end) : "Pick dates"}
+              </button>
+            </div>
+          )}
+          {org && <button className="btn soft" onClick={async () => { if (!d.end) { toast("Tap the last day of the trip too."); return; } await saveTrip(); setEditDates(false); }}>Save</button>}
         </div>
 
         <div className="card" id="key-dates">
@@ -140,6 +164,9 @@ export default function SettingsPage() {
           {org && <button className="btn danger" onClick={deleteTrip}><IconTrash size={18} />Delete trip</button>}
         </div>
       </div>
+      <Sheet open={inviting} onClose={() => setInviting(false)} title="Invite people">
+        <InvitePeople tripId={trip.id} excludeIds={onTrip} onInvited={async (n) => { setInviting(false); await reload(); toast(`${n} invited`); }} />
+      </Sheet>
       <BlockSheet block={blockSheet} onClose={() => setBlockSheet(null)} onSaved={async (msg) => { setBlockSheet(null); await reload(); toast(msg); }} />
       {toastNode}
     </main>

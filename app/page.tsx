@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { sb } from "@/lib/supabase.ts";
+import { sb, friendly } from "@/lib/supabase.ts";
+import { useRouter } from "next/navigation";
 import { useRequireAuth } from "@/lib/auth.tsx";
 import { dateRange, dayLong, fmtTime, localToday, tripDays } from "@/lib/dates.ts";
 import { agendaForDay } from "@/lib/agenda.ts";
@@ -10,37 +11,51 @@ import type { Block, EventRow, Person, Trip } from "@/lib/trip.ts";
 import type { MealRow } from "@/lib/meals.ts";
 import { Avatar, AvatarStack, Brand, IconChevron, IconPlus, Spinner } from "@/components/ui.tsx";
 
-type TripSummary = Trip & { people: Person[]; householdCount: number; isOrganizer: boolean; hasKeyDates: boolean };
+type TripSummary = Trip & { people: Person[]; householdCount: number; isOrganizer: boolean; hasKeyDates: boolean; myStatus: string; inviter: string | null };
+type HRequest = { id: string; household: string; from: string | null };
 type Now = { trip: TripSummary; lines: { time: string; text: string; color: string }[] };
 
 export default function Home() {
   const auth = useRequireAuth();
+  const router = useRouter();
   const [trips, setTrips] = useState<TripSummary[] | null>(null);
   const [now, setNow] = useState<Now | null>(null);
+  const [requests, setRequests] = useState<HRequest[]>([]);
+  const [tick, setTick] = useState(0);
 
   useEffect(() => {
     if (!auth.ok || !auth.personId) return;
     (async () => {
       const s = sb();
-      const { data: mine } = await s.from("trip_people").select("trip_id, is_organizer").eq("person_id", auth.personId!);
+      const { data: reqs } = await s.from("household_requests").select("id, households(name), requester:people!household_requests_requested_by_fkey(name)")
+        .eq("person_id", auth.personId!).eq("status", "pending");
+      setRequests(((reqs ?? []) as unknown as { id: string; households: { name: string }; requester: { name: string } | null }[])
+        .map((r) => ({ id: r.id, household: r.households?.name ?? "a household", from: r.requester?.name ?? null })));
+      const { data: mine } = await s.from("trip_people").select("trip_id, is_organizer, status, inviter:people!trip_people_invited_by_fkey(name)")
+        .eq("person_id", auth.personId!).neq("status", "declined");
       const ids = (mine ?? []).map((r) => r.trip_id);
       if (!ids.length) { setTrips([]); return; }
-      const [t, tp, th] = await Promise.all([
+      const [t, tp] = await Promise.all([
         s.from("trips").select("*").in("id", ids).order("start_date"),
-        s.from("trip_people").select("trip_id, people(*)").in("trip_id", ids),
-        s.from("trip_households").select("trip_id, household_id").in("trip_id", ids),
+        s.from("trip_people").select("trip_id, people!trip_people_person_id_fkey(*)").in("trip_id", ids).neq("status", "declined"),
       ]);
-      const list: TripSummary[] = (t.data ?? []).map((trip) => ({
-        ...(trip as Trip),
-        people: (tp.data ?? []).filter((r) => r.trip_id === trip.id).map((r) => r.people as unknown as Person),
-        householdCount: (th.data ?? []).filter((r) => r.trip_id === trip.id).length,
-        isOrganizer: !!mine?.find((m) => m.trip_id === trip.id)?.is_organizer,
-        hasKeyDates: !!(trip.ideas_close || trip.voting_ends || trip.draft_due),
-      }));
+      const list: TripSummary[] = (t.data ?? []).map((trip) => {
+        const people = (tp.data ?? []).filter((r) => r.trip_id === trip.id).map((r) => r.people as unknown as Person);
+        const mineRow = mine?.find((m) => m.trip_id === trip.id);
+        return {
+          ...(trip as Trip),
+          people,
+          householdCount: new Set(people.map((p) => p.household_id ?? p.id)).size,
+          isOrganizer: !!mineRow?.is_organizer,
+          hasKeyDates: !!(trip.ideas_close || trip.voting_ends || trip.draft_due),
+          myStatus: mineRow?.status ?? "joined",
+          inviter: (mineRow?.inviter as unknown as { name: string } | null)?.name ?? null,
+        };
+      });
       setTrips(list);
 
       const today = localToday();
-      const active = list.find((x) => x.start_date <= today && x.end_date >= today);
+      const active = list.find((x) => x.myStatus !== "invited" && x.start_date <= today && x.end_date >= today);
       if (active) {
         const [m, e, b] = await Promise.all([
           s.from("meals").select("*").eq("trip_id", active.id).eq("day", today),
@@ -68,13 +83,26 @@ export default function Home() {
         setNow({ trip: active, lines });
       }
     })();
-  }, [auth.ok, auth.personId]);
+  }, [auth.ok, auth.personId, tick]);
 
   if (!auth.ok || trips === null) return <main className="page"><Spinner /></main>;
 
   const today = localToday();
-  const upcoming = trips.filter((t) => t.start_date > today);
-  const past = trips.filter((t) => t.end_date < today).reverse();
+  const invites = trips.filter((t) => t.myStatus === "invited");
+  const joined = trips.filter((t) => t.myStatus !== "invited");
+  const upcoming = joined.filter((t) => t.start_date > today);
+  const past = joined.filter((t) => t.end_date < today).reverse();
+
+  async function respondTrip(id: string, accept: boolean) {
+    const { error } = await sb().rpc("respond_to_trip", { p_trip: id, p_accept: accept });
+    if (error) { alert(friendly(error)); return; }
+    if (accept) router.push(`/t/${id}/household?welcome=1`); else setTick((x) => x + 1);
+  }
+  async function respondHousehold(id: string, accept: boolean) {
+    const { error } = await sb().rpc("respond_household_request", { p_request: id, p_accept: accept });
+    if (error) { alert(friendly(error)); return; }
+    await auth.refresh(); setTick((x) => x + 1);
+  }
 
   return (
     <main className="page">
@@ -86,6 +114,32 @@ export default function Home() {
           </Link>
         </div>
         <h1 className="h-hero">Hi {auth.profile!.display_name}</h1>
+
+        {requests.map((r) => (
+          <div key={r.id} className="card hero">
+            <div className="h-card">{r.from ?? "Someone"} added you to {r.household}</div>
+            <div style={{ color: "var(--sage-ink)" }}>Join their household? You'll share trips, times and costs as one household.</div>
+            <div className="row" style={{ gap: 8 }}>
+              <button className="btn sm" onClick={() => respondHousehold(r.id, true)}>Join household</button>
+              <button className="btn sm ghost" onClick={() => respondHousehold(r.id, false)}>Not now</button>
+            </div>
+          </div>
+        ))}
+
+        {invites.map((t) => (
+          <div key={t.id} className="card hero">
+            <span className="chip card" style={{ alignSelf: "flex-start" }}>Invitation{t.inviter ? ` from ${t.inviter}` : ""}</span>
+            <div>
+              <div className="h-page" style={{ fontSize: 21 }}>{t.name}</div>
+              <div style={{ fontSize: 14, color: "var(--sage-ink)", marginTop: 2 }}>{dateRange(t.start_date, t.end_date)} · {t.people.length} people</div>
+            </div>
+            <div className="row" style={{ gap: 8 }}>
+              <button className="btn sm" onClick={() => respondTrip(t.id, true)}>Join</button>
+              <Link className="btn sm ghost" href={`/t/${t.id}`}>See the plan</Link>
+            </div>
+            <button className="btn xs ghost" style={{ alignSelf: "flex-start", boxShadow: "none", background: "transparent" }} onClick={() => respondTrip(t.id, false)}>Can't make it</button>
+          </div>
+        ))}
 
         {now && (
           <>
@@ -126,7 +180,7 @@ export default function Home() {
         {trips.length === 0 && (
           <div className="card" style={{ marginTop: 8 }}>
             <div className="h-card">No trips yet</div>
-            <div className="sub" style={{ fontSize: 15 }}>Start one and invite the households coming with you. If someone invited you, open their link.</div>
+            <div className="sub" style={{ fontSize: 15 }}>Start one and invite the people coming with you. If someone invited you by email, it shows up here.</div>
           </div>
         )}
 
@@ -152,7 +206,7 @@ function TripCard({ t }: { t: TripSummary }) {
       </div>
       {t.isOrganizer && (t.householdCount <= 1 || !t.hasKeyDates) && (
         <div className="wrap" style={{ gap: 8 }}>
-          {t.householdCount <= 1 && <span className="chip butter">Invite households</span>}
+          {t.householdCount <= 1 && <span className="chip butter">Invite people</span>}
           {!t.hasKeyDates && <span className="chip">Set key dates</span>}
         </div>
       )}

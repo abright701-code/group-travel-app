@@ -8,12 +8,12 @@ export type Trip = {
   id: string; name: string; location: string | null; location_url: string | null;
   start_date: string; end_date: string;
   ideas_close: string | null; voting_ends: string | null; draft_due: string | null; approval_due: string | null;
-  meal_defaults: MealDefaults; meal_change_mode: string; created_by: string | null;
+  meal_defaults: MealDefaults; meal_change_mode: string; created_by: string | null; join_token: string;
 };
-export type Person = { id: string; profile_id: string | null; name: string; birth_date: string | null; color: string; created_by: string | null };
-export type Household = { id: string; name: string; created_by: string | null };
-export type TripHousehold = { trip_id: string; household_id: string; arrive_at: string | null; leave_at: string | null; confirmed: boolean };
-export type TripPerson = { trip_id: string; person_id: string; household_id: string; is_organizer: boolean; weight_override: number | null; arrive_at: string | null; leave_at: string | null };
+export type Person = {
+  id: string; profile_id: string | null; household_id: string | null; name: string; email: string | null;
+  birth_date: string | null; color: string; created_by: string | null;
+};
 export type FoodNote = { id: string; person_id: string; kind: "allergy" | "aversion" | "diet"; note: string };
 export type EventRow = {
   id: string; trip_id: string; title: string; status: "proposed" | "confirmed" | "dropped";
@@ -23,12 +23,17 @@ export type EventRow = {
   ticket_status: "to_buy" | "bought" | null; ticket_holder_id: string | null; purchase_deadline: string | null;
 };
 export type Block = { id: string; trip_id: string; title: string; start_time: string; end_time: string; days: string[] | null; person_ids: string[] };
+export type TripStatus = "invited" | "joined" | "declined";
 
 export type Member = Person & {
-  household_id: string; is_organizer: boolean; weight: number; weight_override: number | null;
-  arrive_at: string | null; leave_at: string | null;          // effective (person override or household)
-  own_arrive_at: string | null; own_leave_at: string | null;  // person-level override only
-  notes: FoodNote[];
+  status: TripStatus; is_organizer: boolean; weight: number; weight_override: number | null;
+  arrive_at: string | null; leave_at: string | null; notes: FoodNote[];
+};
+
+// People grouped the way costs are split: by household, or on their own if they have none yet
+export type Group = {
+  key: string; household_id: string | null; name: string; members: Member[]; shares: number;
+  arrive_at: string | null; leave_at: string | null;  // the most common times in the group
 };
 
 export type TripData = {
@@ -36,13 +41,24 @@ export type TripData = {
   me: Member | null;
   myPersonId: string | null;
   isOrganizer: boolean;
-  households: (Household & TripHousehold & { members: Member[]; shares: number })[];
-  members: Member[];
+  groups: Group[];
+  members: Member[];      // everyone except people who declined
+  declined: Member[];
   byId: Map<string, Member>;
   meals: MealRow[];
   events: EventRow[];
   blocks: Block[];
 };
+
+function mostCommon(values: (string | null)[]): string | null {
+  const counts = new Map<string | null, number>();
+  for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
+  let best: string | null = null, n = -1;
+  for (const [v, c] of counts) if (c > n) { best = v; n = c; }
+  return best;
+}
+
+export function groupKey(m: { household_id: string | null; id: string }) { return m.household_id ?? `solo:${m.id}`; }
 
 export function useTrip(tripId: string | undefined) {
   const [data, setData] = useState<TripData | null>(null);
@@ -53,62 +69,59 @@ export function useTrip(tripId: string | undefined) {
   const load = useCallback(async () => {
     if (!tripId) return;
     const s = sb();
-    const [{ data: auth }, trip, th, tp, meals, events, blocks] = await Promise.all([
+    const [{ data: auth }, trip, tp, meals, events, blocks] = await Promise.all([
       s.auth.getUser(),
       s.from("trips").select("*").eq("id", tripId).maybeSingle(),
-      s.from("trip_households").select("*, households(*)").eq("trip_id", tripId),
-      s.from("trip_people").select("*, people(*)").eq("trip_id", tripId),
+      s.from("trip_people").select("*, people!trip_people_person_id_fkey(*)").eq("trip_id", tripId),
       s.from("meals").select("*").eq("trip_id", tripId),
       s.from("events").select("*").eq("trip_id", tripId).neq("status", "dropped"),
       s.from("recurring_blocks").select("*").eq("trip_id", tripId),
     ]);
-    const err = trip.error || th.error || tp.error || meals.error || events.error || blocks.error;
+    const err = trip.error || tp.error || meals.error || events.error || blocks.error;
     if (err) { setError(err.message); setLoading(false); return; }
     if (!trip.data) { setError("not_found"); setLoading(false); return; }
 
-    const personIds = (tp.data ?? []).map((r) => r.person_id);
-    const notes = personIds.length
-      ? (await s.from("food_notes").select("*").in("person_id", personIds)).data ?? []
-      : [];
+    const rows = tp.data ?? [];
+    const personIds = rows.map((r) => r.person_id);
+    const hIds = [...new Set(rows.map((r) => (r.people as Person).household_id).filter(Boolean))] as string[];
+    const [notesRes, hRes] = await Promise.all([
+      personIds.length ? s.from("food_notes").select("*").in("person_id", personIds) : Promise.resolve({ data: [] }),
+      hIds.length ? s.from("households").select("id, name").in("id", hIds) : Promise.resolve({ data: [] }),
+    ]);
+    const notes = (notesRes.data ?? []) as FoodNote[];
+    const hNames = new Map(((hRes.data ?? []) as { id: string; name: string }[]).map((h) => [h.id, h.name]));
 
     const t = trip.data as Trip;
-    const thById = new Map((th.data ?? []).map((r) => [r.household_id, r]));
-    const members: Member[] = (tp.data ?? []).map((r) => {
+    const all: Member[] = rows.map((r) => {
       const p = r.people as Person;
-      const h = thById.get(r.household_id);
       return {
         ...p,
-        household_id: r.household_id,
-        is_organizer: r.is_organizer,
-        weight_override: r.weight_override,
+        status: r.status, is_organizer: r.is_organizer, weight_override: r.weight_override,
         weight: weightFor(p, t.start_date, r.weight_override),
-        own_arrive_at: r.arrive_at,
-        own_leave_at: r.leave_at,
-        arrive_at: r.arrive_at ?? h?.arrive_at ?? null,
-        leave_at: r.leave_at ?? h?.leave_at ?? null,
-        notes: (notes as FoodNote[]).filter((n) => n.person_id === p.id),
+        arrive_at: r.arrive_at, leave_at: r.leave_at,
+        notes: notes.filter((n) => n.person_id === p.id),
       };
     });
-    members.sort((a, b) => (a.profile_id ? 0 : 1) - (b.profile_id ? 0 : 1) || a.name.localeCompare(b.name));
-    const byId = new Map(members.map((m) => [m.id, m]));
-    const myId = auth.user ? members.find((m) => m.profile_id === auth.user!.id)?.id ?? null : null;
+    all.sort((a, b) => (a.profile_id ? 0 : 1) - (b.profile_id ? 0 : 1) || a.name.localeCompare(b.name));
+    const members = all.filter((m) => m.status !== "declined");
+    const byId = new Map(all.map((m) => [m.id, m]));
+    const myId = auth.user ? all.find((m) => m.profile_id === auth.user!.id)?.id ?? null : null;
     const me = myId ? byId.get(myId) ?? null : null;
 
-    const households = (th.data ?? []).map((r) => {
-      const hm = members.filter((m) => m.household_id === r.household_id);
-      return {
-        ...(r.households as Household),
-        ...(r as TripHousehold),
-        members: hm,
-        shares: hm.reduce((sum, m) => sum + m.weight, 0),
-      };
-    });
-    // My household first, then by name
-    households.sort((a, b) => (a.household_id === me?.household_id ? -1 : b.household_id === me?.household_id ? 1 : a.name.localeCompare(b.name)));
+    const map = new Map<string, Member[]>();
+    for (const m of members) map.set(groupKey(m), [...(map.get(groupKey(m)) ?? []), m]);
+    const groups: Group[] = [...map].map(([key, ms]) => ({
+      key, household_id: ms[0].household_id,
+      name: ms[0].household_id ? hNames.get(ms[0].household_id) ?? ms[0].name : ms[0].name,
+      members: ms, shares: ms.reduce((sum, m) => sum + m.weight, 0),
+      arrive_at: mostCommon(ms.map((m) => m.arrive_at)), leave_at: mostCommon(ms.map((m) => m.leave_at)),
+    }));
+    const myKey = me ? groupKey(me) : null;
+    groups.sort((a, b) => (a.key === myKey ? -1 : b.key === myKey ? 1 : a.name.localeCompare(b.name)));
 
     setData({
-      trip: t, me, myPersonId: myId, isOrganizer: !!me?.is_organizer,
-      households, members, byId,
+      trip: t, me, myPersonId: myId, isOrganizer: !!me?.is_organizer && me.status === "joined",
+      groups, members, declined: all.filter((m) => m.status === "declined"), byId,
       meals: (meals.data ?? []) as MealRow[],
       events: (events.data ?? []) as EventRow[],
       blocks: (blocks.data ?? []) as Block[],
@@ -128,7 +141,7 @@ export function useTrip(tripId: string | undefined) {
       timer.current = setTimeout(load, 250);
     };
     const ch = s.channel(`trip-${tripId}`);
-    for (const table of ["meals", "events", "trip_people", "trip_households"]) {
+    for (const table of ["meals", "events", "trip_people"]) {
       ch.on("postgres_changes", { event: "*", schema: "public", table, filter: `trip_id=eq.${tripId}` }, bump);
     }
     ch.subscribe();
@@ -146,4 +159,3 @@ export function presentAt(m: Member, at: string): boolean {
   if (m.leave_at && at > m.leave_at) return false;
   return true;
 }
-

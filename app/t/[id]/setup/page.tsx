@@ -7,14 +7,14 @@ import { IconCheck, IconChevron, IconPlus, TopBar } from "@/components/ui.tsx";
 export default function SetupPage() {
   const { data } = useTripCtx();
   const { trip } = data;
-  const myH = data.households.find((h) => h.household_id === data.me?.household_id);
-  const others = data.households.length - 1;
-  const sub = others <= 0 ? "just you so far" : `${data.members.length} people · ${data.households.length} households`;
+  const myH = data.groups[0];
+  const others = data.members.filter((m) => !myH?.members.includes(m)).length;
+  const sub = others <= 0 ? "just you so far" : `${data.members.length} people · ${data.groups.length} households`;
 
   const steps = [
     { done: true, title: "Dates and place", sub: `${dateRange(trip.start_date, trip.end_date)}${trip.location ? ` · ${trip.location}` : ""}`, href: `/t/${trip.id}/settings` },
     { done: !!myH?.arrive_at, title: "Your household", sub: myH?.arrive_at ? `${myH.members.length} people · arriving ${fmtTs(myH.arrive_at)}` : "Check who's coming and when you arrive", href: `/t/${trip.id}/household` },
-    { done: others > 0, title: "Invite households", sub: others > 0 ? `${others} invited` : "Add each family or friend and send their link", href: `/t/${trip.id}/people` },
+    { done: others > 0, title: "Invite people", sub: others > 0 ? `${others} invited` : "Add names, and emails if you have them", href: `/t/${trip.id}/people?invite=1` },
     { done: !!(trip.ideas_close || trip.voting_ends || trip.draft_due), title: "Key dates", sub: "When ideas close, voting ends, draft is due", href: `/t/${trip.id}/settings#key-dates` },
     { done: data.blocks.length > 0, title: "Naps and quiet time", sub: "Add recurring blocks so plans work around them", href: `/t/${trip.id}/settings#blocks` },
   ];
@@ -50,7 +50,7 @@ export default function SetupPage() {
         </div>
       </div>
       <div className="dock">
-        <Link className="btn" href={`/t/${trip.id}/people`}><IconPlus size={18} color="#fff" width={2.2} />Invite households</Link>
+        <Link className="btn" href={`/t/${trip.id}/people?invite=1`}><IconPlus size={18} color="#fff" width={2.2} />Invite people</Link>
         <Link className="btn ghost" href={`/t/${trip.id}`}>Go to the trip</Link>
       </div>
     </main>

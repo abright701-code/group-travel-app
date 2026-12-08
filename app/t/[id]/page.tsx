@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
+import { sb, friendly } from "@/lib/supabase.ts";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTripCtx } from "@/lib/tripctx.tsx";
 import { presentAt, type Member, type TripData } from "@/lib/trip.ts";
@@ -21,7 +22,7 @@ export default function TodayPage() {
   useEffect(() => { if (!days.includes(day)) setDay(days[0]); }, [days, day]);
 
   const items = agendaForDay(day, trip.meal_defaults, data.meals, data.events, data.blocks);
-  const needsSetup = data.isOrganizer && data.households.length <= 1;
+  const needsSetup = data.isOrganizer && data.groups.length <= 1 && data.members.length <= (data.groups[0]?.members.length ?? 1);
   const useLong = days.length > 7;
 
   const pick = (d: string) => { setDay(d); router.replace(`/t/${trip.id}?day=${d}`, { scroll: false }); };
@@ -47,9 +48,11 @@ export default function TodayPage() {
             options={days.map((d) => ({ value: d, label: useLong ? `${dayShort(d)} ${monthDay(d).split(" ")[1]}` : dayShort(d) }))} />
         )}
 
+        {data.me?.status === "invited" && <InviteBanner />}
+
         {needsSetup && (
           <Link href={`/t/${trip.id}/setup`} className="banner" style={{ textDecoration: "none" }}>
-            Finish setting up: invite the other households →
+            Finish setting up: invite people →
           </Link>
         )}
 
@@ -89,7 +92,7 @@ function WhoIsHere({ data, day }: { data: TripData; day: string }) {
   };
   group(arrivals, "arrive"); group(leaving, "leave");
   const notHere = data.members.filter((m) => !presentAt(m, at));
-  const unknownTimes = data.households.some((h) => !h.arrive_at);
+  const unknownTimes = data.groups.some((g) => !g.arrive_at);
   return (
     <div className="card soft">
       <span style={{ fontSize: 13, fontWeight: 700, whiteSpace: "nowrap" }}>{here.length} of {data.members.length} here</span>
@@ -198,6 +201,31 @@ function TimelineRow({ item, data, day }: { item: AgendaItem; data: TripData; da
     <div className="tl">
       <div className="time">{time}</div>
       <div style={{ flex: 1, minWidth: 0 }}>{body}</div>
+    </div>
+  );
+}
+
+function InviteBanner() {
+  const { data, reload } = useTripCtx();
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  async function respond(accept: boolean) {
+    setBusy(true);
+    const { error } = await sb().rpc("respond_to_trip", { p_trip: data.trip.id, p_accept: accept });
+    setBusy(false);
+    if (error) { alert(friendly(error)); return; }
+    if (accept) router.push(`/t/${data.trip.id}/household?welcome=1`); else router.replace("/");
+    await reload();
+  }
+  const by = data.members.find((m) => m.is_organizer);
+  return (
+    <div className="card hero">
+      <div className="h-card">You're invited{by ? ` by ${by.name}` : ""}</div>
+      <div style={{ color: "var(--sage-ink)" }}>Join to claim meals, vote on plans and add your household.</div>
+      <div className="row" style={{ gap: 8 }}>
+        <button className="btn sm" onClick={() => respond(true)} disabled={busy}>Join the trip</button>
+        <button className="btn sm ghost" onClick={() => respond(false)} disabled={busy}>Can't make it</button>
+      </div>
     </div>
   );
 }

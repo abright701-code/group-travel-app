@@ -170,3 +170,26 @@ textarea.input { height: auto; min-height: 80px; padding: 10px 12px; font-weight
 .check { width: 30px; height: 30px; flex: none; border-radius: 15px; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 0 0 2px var(--line); }
 .check.done { background: var(--sage); box-shadow: none; }
 .dot { width: 10px; height: 10px; border-radius: 5px; flex: none; }
+
+/* Phone inputs: keep date and time fields inside their box (iOS gives them a wide minimum) */
+.input { max-width: 100%; display: block; }
+input[type="date"].input, input[type="time"].input { -webkit-appearance: none; appearance: none; min-width: 0; line-height: 42px; }
+input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-date-and-time-value { text-align: left; }
+.card, .field, .grid2 > * { min-width: 0; }
+
+/* Range calendar */
+.cal { background: var(--oat); border-radius: 18px; padding: 10px 8px; }
+.cal-nav { width: 40px; height: 40px; border: 0; background: var(--card); border-radius: 12px; display: flex; align-items: center; justify-content: center; color: var(--ink); }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 2px; }
+.cal-wd { text-align: center; font-size: 12px; font-weight: 700; color: var(--muted); padding: 4px 0; }
+.cal-day { height: 42px; border: 0; background: transparent; padding: 0; display: flex; align-items: center; justify-content: center; font-weight: 600; font-size: 15px; color: var(--ink); }
+.cal-day span { width: 38px; height: 38px; border-radius: 19px; display: flex; align-items: center; justify-content: center; }
+.cal-day.today span { box-shadow: inset 0 0 0 1.5px var(--dash); }
+.cal-day.in { background: var(--leaf); }
+.cal-day.in.s { border-radius: 21px 0 0 21px; }
+.cal-day.in.e { border-radius: 0 21px 21px 0; }
+.cal-day.in.s.e { border-radius: 21px; }
+.cal-day.edge span { background: var(--sage); color: #FFF; }
+
+/* Status chips */
+.chip.invited { background: var(--butter); color: var(--butter-ink); }

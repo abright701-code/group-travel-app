@@ -39,7 +39,7 @@ function WelcomeInner() {
     <main className="page">
       <TopBar title={`Welcome, ${auth.profile?.display_name}`} sub="Set up your household once. Every trip reuses it." />
       <div className="stack">
-        <HouseholdCard householdId={householdId} myPersonId={auth.personId} />
+        <HouseholdCard householdId={householdId} />
         <div className="card">
           <div className="h-card">How people pay you back</div>
           <div className="sub">Optional. Used for the settle-up links at the end of a trip.</div>

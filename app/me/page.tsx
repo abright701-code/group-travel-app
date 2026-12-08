@@ -44,7 +44,7 @@ function MeInner() {
       <TopBar back="/" title="You and your household" sub={auth.session?.user.email} />
       <div className="stack">
         {reset && <div className="banner">Set a new password below.</div>}
-        <HouseholdCard householdId={householdId} myPersonId={auth.personId} onChanged={() => auth.refresh()} />
+        <HouseholdCard householdId={householdId} onChanged={() => auth.refresh()} />
         <div className="card">
           <div className="h-card">How people pay you back</div>
           <div className="grid2">

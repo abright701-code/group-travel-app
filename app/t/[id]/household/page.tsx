@@ -5,7 +5,7 @@ import { sb, friendly } from "@/lib/supabase.ts";
 import { useAuth } from "@/lib/auth.tsx";
 import { useTripCtx } from "@/lib/tripctx.tsx";
 import { fmtTs, joinTs, tsDate, tsTime } from "@/lib/dates.ts";
-import type { Member } from "@/lib/trip.ts";
+import { groupKey, type Member, type Person } from "@/lib/trip.ts";
 import { HouseholdCard } from "@/components/household.tsx";
 import { Avatar, Sheet, TopBar, useToast } from "@/components/ui.tsx";
 
@@ -16,24 +16,43 @@ export default function HouseholdPage() {
   const welcome = useSearchParams().get("welcome") === "1";
   const { toast, toastNode } = useToast();
   const { trip } = data;
-  const h = data.households.find((x) => x.household_id === data.me?.household_id)!;
+  const [householdId, setHouseholdId] = useState<string | null>(data.me?.household_id ?? null);
+  const group = data.groups.find((g) => data.me && g.key === groupKey(data.me));
+  const onTrip = group?.members ?? (data.me ? [data.me] : []);
 
-  const [arriveD, setArriveD] = useState(tsDate(h.arrive_at) || trip.start_date);
-  const [arriveT, setArriveT] = useState(tsTime(h.arrive_at) || "16:00");
-  const [leaveD, setLeaveD] = useState(tsDate(h.leave_at) || trip.end_date);
-  const [leaveT, setLeaveT] = useState(tsTime(h.leave_at) || "11:00");
+  const [arriveD, setArriveD] = useState(tsDate(group?.arrive_at) || trip.start_date);
+  const [arriveT, setArriveT] = useState(tsTime(group?.arrive_at) || "16:00");
+  const [leaveD, setLeaveD] = useState(tsDate(group?.leave_at) || trip.end_date);
+  const [leaveT, setLeaveT] = useState(tsTime(group?.leave_at) || "11:00");
   const [exception, setException] = useState<Member | null>(null);
+  const [offTrip, setOffTrip] = useState<Person[]>([]);
   const [busy, setBusy] = useState(false);
 
-  const exceptions = h.members.filter((m) => m.own_arrive_at || m.own_leave_at);
-  const overrides = new Map(h.members.map((m) => [m.id, m.weight_override]));
+  useEffect(() => {
+    if (!householdId) sb().rpc("ensure_my_household").then(({ data: h }) => setHouseholdId(h as string));
+  }, [householdId]);
+
+  // Household members who aren't on this trip yet
+  useEffect(() => {
+    if (!householdId) return;
+    sb().from("people").select("*").eq("household_id", householdId).then(({ data: ppl }) =>
+      setOffTrip(((ppl ?? []) as Person[]).filter((p) => !data.byId.has(p.id) || data.byId.get(p.id)!.status === "declined")));
+  }, [householdId, data.byId]);
+
+  const groupArrive = joinTs(arriveD, arriveT), groupLeave = joinTs(leaveD, leaveT);
+  const exceptions = onTrip.filter((m) => (m.arrive_at && m.arrive_at !== group?.arrive_at) || (m.leave_at && m.leave_at !== group?.leave_at));
+
+  async function bringAlong(p: Person) {
+    const { error } = await sb().rpc("invite_to_trip", { p_trip: trip.id, p_person_ids: [p.id], p_new: [] });
+    if (error) toast(friendly(error)); else { await reload(); toast(`${p.name} is on the trip`); }
+  }
 
   async function finish() {
     setBusy(true);
-    const { error } = await sb().from("trip_households").update({
-      arrive_at: joinTs(arriveD, arriveT), leave_at: joinTs(leaveD, leaveT), confirmed: true,
-    }).eq("trip_id", trip.id).eq("household_id", h.household_id);
+    // Everyone gets the household times, then anyone on their own schedule keeps theirs
+    const { error } = await sb().rpc("set_household_times", { p_trip: trip.id, p_arrive: groupArrive, p_leave: groupLeave });
     if (error) { toast(friendly(error)); setBusy(false); return; }
+    for (const m of exceptions) await sb().from("trip_people").update({ arrive_at: m.arrive_at, leave_at: m.leave_at }).eq("trip_id", trip.id).eq("person_id", m.id);
     if (auth.profile && !auth.profile.onboarded) {
       await sb().from("profiles").update({ onboarded: true }).eq("id", auth.profile.id);
       await auth.refresh();
@@ -45,10 +64,24 @@ export default function HouseholdPage() {
   return (
     <main className="page">
       <TopBar back={welcome ? undefined : `/t/${trip.id}/people`}
-        title={welcome ? `Welcome, ${data.me?.name}` : "Your household"}
-        sub={welcome ? `${trip.name} · last step` : trip.name} />
+        title={welcome ? `Welcome, ${data.me?.name}` : "Your household"} sub={welcome ? `${trip.name} · last step` : trip.name} />
       <div className="stack" style={{ paddingTop: 4 }}>
-        <HouseholdCard householdId={h.household_id} myPersonId={data.myPersonId} refDate={trip.start_date} title={`${h.name}`} weightOverrides={overrides} onChanged={reload} />
+        {welcome && <div className="banner">Add your family to your household. Anyone already invited to this trip is under "From your trips".</div>}
+        {householdId && <HouseholdCard householdId={householdId} refDate={trip.start_date} onChanged={reload}
+          weightOverrides={new Map(onTrip.map((m) => [m.id, m.weight_override]))} />}
+
+        {offTrip.length > 0 && (
+          <div className="card">
+            <div className="h-item">Not on this trip yet</div>
+            {offTrip.map((p) => (
+              <div key={p.id} className="row" style={{ minHeight: 44 }}>
+                <Avatar name={p.name} color={p.color} size={30} />
+                <div className="grow strong">{p.name}</div>
+                <button className="btn xs soft" onClick={() => bringAlong(p)}>Bring along</button>
+              </div>
+            ))}
+          </div>
+        )}
 
         <div className="card">
           <div className="h-card">When are you there?</div>
@@ -67,26 +100,22 @@ export default function HouseholdPage() {
           {exceptions.map((m) => (
             <div key={m.id} className="note row">
               <Avatar name={m.name} color={m.color} size={28} ring="var(--apricot-soft)" />
-              <div className="grow">
-                <b>{m.name} {m.own_leave_at ? "leaves early" : "arrives late"}</b> · {fmtTs(m.own_leave_at ?? m.own_arrive_at)}
-              </div>
+              <div className="grow"><b>{m.name} {m.leave_at !== group?.leave_at ? "leaves" : "arrives"}</b> · {fmtTs(m.leave_at !== group?.leave_at ? m.leave_at : m.arrive_at)}</div>
               <button className="btn xs" style={{ background: "transparent", color: "var(--apricot-ink)" }} onClick={() => setException(m)}>Edit</button>
             </div>
           ))}
-          {h.members.length > 1 && (
+          {onTrip.length > 1 && (
             <div className="wrap">
               <span className="sub" style={{ alignSelf: "center" }}>Someone on a different schedule?</span>
-              {h.members.filter((m) => !exceptions.includes(m)).map((m) => (
-                <button key={m.id} className="chip" onClick={() => setException(m)}>{m.name}</button>
-              ))}
+              {onTrip.filter((m) => !exceptions.includes(m)).map((m) => <button key={m.id} className="chip" onClick={() => setException(m)}>{m.name}</button>)}
             </div>
           )}
         </div>
         <div className="sub center">Tap a person to add food notes. They show on every meal they eat, and only people on this trip can see them.</div>
       </div>
       <div className="dock"><button className="btn" onClick={finish} disabled={busy}>{busy ? "Saving…" : "Looks good"}</button></div>
-      <ExceptionSheet person={exception} onClose={() => setException(null)} onSaved={async () => { setException(null); await reload(); }}
-        defaults={{ arrive: joinTs(arriveD, arriveT), leave: joinTs(leaveD, leaveT) }} />
+      <ExceptionSheet person={exception} onClose={() => setException(null)} defaults={{ arrive: groupArrive, leave: groupLeave }}
+        onSaved={async () => { setException(null); await reload(); }} />
       {toastNode}
     </main>
   );
@@ -98,14 +127,13 @@ function ExceptionSheet({ person, onClose, onSaved, defaults }: { person: Member
   const [l, setL] = useState({ d: "", t: "" });
   useEffect(() => {
     if (!person) return;
-    const arr = person.own_arrive_at ?? defaults.arrive; const lv = person.own_leave_at ?? defaults.leave;
+    const arr = person.arrive_at ?? defaults.arrive; const lv = person.leave_at ?? defaults.leave;
     setA({ d: tsDate(arr), t: tsTime(arr) }); setL({ d: tsDate(lv), t: tsTime(lv) });
   }, [person]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!person) return null;
-  async function save(clear = false) {
-    const arrive = clear ? null : joinTs(a.d, a.t); const leave = clear ? null : joinTs(l.d, l.t);
+  async function save(same = false) {
     const { error } = await sb().from("trip_people").update({
-      arrive_at: arrive === defaults.arrive ? null : arrive, leave_at: leave === defaults.leave ? null : leave,
+      arrive_at: same ? defaults.arrive : joinTs(a.d, a.t), leave_at: same ? defaults.leave : joinTs(l.d, l.t),
     }).eq("trip_id", data.trip.id).eq("person_id", person!.id);
     if (error) alert(friendly(error)); else onSaved();
   }
@@ -123,7 +151,7 @@ function ExceptionSheet({ person, onClose, onSaved, defaults }: { person: Member
         <div className="sub">The calendar flags the difference and leaves {person.name} off meals they'll miss.</div>
         <button className="btn" onClick={() => save()}>Save</button>
       </div>
-      {(person.own_arrive_at || person.own_leave_at) && <button className="btn ghost" onClick={() => save(true)}>Same as the household</button>}
+      <button className="btn ghost" onClick={() => save(true)}>Same as the household</button>
     </Sheet>
   );
 }
