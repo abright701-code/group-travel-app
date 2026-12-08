@@ -287,7 +287,7 @@ create policy "expense shares write" on public.expense_shares for all to authent
   using (public.is_trip_member(public.expense_trip(expense_id))) with check (public.is_trip_member(public.expense_trip(expense_id)));
 
 -- Live updates
-alter publication supabase_realtime add table public.meals, public.events, public.ideas, public.votes, public.comments, public.grocery_state, public.grocery_items, public.meal_ingredients, public.expenses, public.settlements, public.trip_households, public.trip_people;
+alter publication supabase_realtime add table public.meals, public.events, public.ideas, public.votes, public.comments, public.grocery_state, public.grocery_items, public.meal_ingredients, public.expenses, public.settlements, public.trip_people;
 
 -- Receipts bucket (private)
 insert into storage.buckets (id, name, public) values ('receipts', 'receipts', false) on conflict do nothing;
