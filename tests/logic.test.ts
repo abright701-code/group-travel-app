@@ -75,3 +75,16 @@ test("naps group by name and time, only for people present", () => {
   assert.equal(g.length, 1);
   assert.deepEqual(g[0].person_ids, ["a", "b"]);
 });
+
+test("a step ticked off by hand counts as done", async () => {
+  const { setupSteps } = await import("../lib/setup.ts");
+  const me = { id: "me", arrive_at: null };
+  const data = {
+    trip: { id: "t", start_date: "2026-07-16", end_date: "2026-07-19", location: null, ideas_close: null, voting_ends: null, draft_due: null, setup_done: ["invite"] },
+    groups: [{ members: [me], arrive_at: null }], members: [me], blocks: [],
+  } as unknown as Parameters<typeof setupSteps>[0];
+  const steps = setupSteps(data);
+  assert.equal(steps.find((s) => s.key === "invite")!.done, true);
+  assert.equal(steps.find((s) => s.key === "invite")!.auto, false);
+  assert.equal(steps.find((s) => s.key === "household")!.done, false);
+});

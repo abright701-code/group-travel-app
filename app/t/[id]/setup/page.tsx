@@ -3,7 +3,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { sb, friendly } from "@/lib/supabase.ts";
 import { useTripCtx } from "@/lib/tripctx.tsx";
-import { dateRange, fmtTs } from "@/lib/dates.ts";
+import { setupSteps } from "@/lib/setup.ts";
+import { dateRange } from "@/lib/dates.ts";
 import { IconCheck, IconChevron, IconPlus, TopBar } from "@/components/ui.tsx";
 
 export default function SetupPage() {
@@ -14,14 +15,7 @@ export default function SetupPage() {
   const others = data.members.filter((m) => !myH?.members.includes(m)).length;
   const sub = others <= 0 ? "just you so far" : `${data.members.length} people · ${data.groups.length} households`;
 
-  const auto = [
-    { key: "dates", done: true, title: "Dates and place", sub: `${dateRange(trip.start_date, trip.end_date)}${trip.location ? ` · ${trip.location}` : ""}`, href: `/t/${trip.id}/settings` },
-    { key: "household", done: !!myH?.arrive_at, title: "Your household", sub: myH?.arrive_at ? `${myH.members.length} people · arriving ${fmtTs(myH.arrive_at)}` : "Check who's coming and when you arrive", href: `/t/${trip.id}/household` },
-    { key: "invite", done: others > 0, title: "Invite people", sub: others > 0 ? `${others} invited` : "Add names, and emails if you have them", href: `/t/${trip.id}/people?invite=1` },
-    { key: "key_dates", done: !!(trip.ideas_close || trip.voting_ends || trip.draft_due), title: "Key dates", sub: "When ideas close, voting ends, draft is due", href: `/t/${trip.id}/settings#key-dates` },
-    { key: "naps", done: data.blocks.length > 0, title: "Naps and quiet time", sub: "Add them to the person in your household", href: `/t/${trip.id}/household` },
-  ];
-  const steps = auto.map((s) => ({ ...s, done: s.done || manual.includes(s.key), auto: s.done }));
+  const steps = setupSteps(data, manual);
 
   // Tap the circle to mark a step done (or not) by hand
   async function toggle(key: string) {

@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useTripCtx } from "@/lib/tripctx.tsx";
 import { presentAt, type Member, type TripData } from "@/lib/trip.ts";
 import { agendaForDay, type AgendaItem } from "@/lib/agenda.ts";
+import { setupSteps } from "@/lib/setup.ts";
 import { dayShort, fmtTime, fullDay, localToday, monthDay, tripDays } from "@/lib/dates.ts";
 import { pc } from "@/lib/colors.ts";
 import { Avatar, AvatarStack, IconRepeat, IconSettings, Seg, TabBar, TopBar } from "@/components/ui.tsx";
@@ -22,7 +23,8 @@ export default function TodayPage() {
   useEffect(() => { if (!days.includes(day)) setDay(days[0]); }, [days, day]);
 
   const items = agendaForDay(day, trip.meal_defaults, data.meals, data.events, data.blocks, data.members);
-  const needsSetup = data.isOrganizer && data.groups.length <= 1 && data.members.length <= (data.groups[0]?.members.length ?? 1);
+  // Point organizers at the first setup step that isn't done (by the app or ticked off by hand)
+  const openSteps = data.isOrganizer ? setupSteps(data).filter((s) => !s.done) : [];
   const useLong = days.length > 7;
 
   const pick = (d: string) => { setDay(d); router.replace(`/t/${trip.id}?day=${d}`, { scroll: false }); };
@@ -50,9 +52,9 @@ export default function TodayPage() {
 
         {data.me?.status === "invited" && <InviteBanner />}
 
-        {needsSetup && (
+        {openSteps.length > 0 && (
           <Link href={`/t/${trip.id}/setup`} className="banner" style={{ textDecoration: "none" }}>
-            Finish setting up: invite people →
+            Finish setting up: {openSteps[0].title.toLowerCase()}{openSteps.length > 1 ? ` and ${openSteps.length - 1} more` : ""} →
           </Link>
         )}
 
