@@ -57,13 +57,16 @@ export default function Home() {
       const today = localToday();
       const active = list.find((x) => x.myStatus !== "invited" && x.start_date <= today && x.end_date >= today);
       if (active) {
-        const [m, e, b] = await Promise.all([
+        const ids = active.people.map((p) => p.id);
+        const [m, e, b, tp2] = await Promise.all([
           s.from("meals").select("*").eq("trip_id", active.id).eq("day", today),
           s.from("events").select("*").eq("trip_id", active.id).eq("day", today).neq("status", "dropped"),
-          s.from("recurring_blocks").select("*").eq("trip_id", active.id),
+          s.from("person_blocks").select("*").in("person_id", ids),
+          s.from("trip_people").select("person_id, arrive_at, leave_at").eq("trip_id", active.id).neq("status", "declined"),
         ]);
         const names = new Map(active.people.map((p) => [p.id, p]));
-        const items = agendaForDay(today, active.meal_defaults, (m.data ?? []) as MealRow[], (e.data ?? []) as EventRow[], (b.data ?? []) as Block[]);
+        const presence = (tp2.data ?? []).map((r) => ({ id: r.person_id as string, arrive_at: r.arrive_at as string | null, leave_at: r.leave_at as string | null }));
+        const items = agendaForDay(today, active.meal_defaults, (m.data ?? []) as MealRow[], (e.data ?? []) as EventRow[], (b.data ?? []) as Block[], presence);
         const lines = items.slice(0, 4).map((it) => {
           if (it.kind === "meal") {
             const owner = it.slot.row?.owner_person_id ? names.get(it.slot.row.owner_person_id) : null;
@@ -78,7 +81,7 @@ export default function Home() {
             const extra = it.event.needs_tickets && it.event.ticket_status !== "bought" ? " · tickets to buy" : "";
             return { time: it.time, text: `${it.event.title}${extra}`, color: owner ? pc(owner.color).ring : "#5B7FCB" };
           }
-          return { time: it.time, text: it.block.title, color: "#E8B92E" };
+          return { time: it.time, text: `${it.block.title} · ${it.block.person_ids.map((id) => names.get(id)?.name).filter(Boolean).join(", ")}`, color: "#E8B92E" };
         });
         setNow({ trip: active, lines });
       }

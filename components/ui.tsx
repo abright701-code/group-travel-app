@@ -28,6 +28,7 @@ export const IconLink = svg(<><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.
 export const IconSettings = svg(<><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" /></>);
 export const IconX = svg(<path d="M18 6 6 18M6 6l12 12" />);
 export const IconTrash = svg(<><path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" /></>);
+export const IconHome = svg(<><path d="M3 10.5 12 3l9 7.5" /><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5" /></>);
 export const IconClock = svg(<><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></>);
 
 /* Avatars */
@@ -94,26 +95,29 @@ export function Brand() {
   );
 }
 
-/* Bottom tabs for a trip */
-export function TabBar({ tripId, active }: { tripId: string; active: "today" | "ideas" | "meals" | "groceries" | "money" }) {
+/* Bottom tabs: four for this trip, then Household, which is yours across every trip */
+export type TabKey = "today" | "ideas" | "meals" | "money" | "household";
+export function TabBar({ tripId, active }: { tripId: string; active: TabKey }) {
   const tabs = [
     { key: "today", label: "Today", href: `/t/${tripId}`, Icon: IconCalendar },
     { key: "ideas", label: "Ideas", href: `/t/${tripId}/ideas`, Icon: IconIdea },
     { key: "meals", label: "Meals", href: `/t/${tripId}/meals`, Icon: IconMeal },
-    { key: "groceries", label: "Groceries", href: `/t/${tripId}/groceries`, Icon: IconCart },
     { key: "money", label: "Money", href: `/t/${tripId}/money`, Icon: IconWallet },
   ] as const;
+  const tab = (key: TabKey, label: string, href: string, Icon: (p: IconProps) => React.ReactElement, extra?: string) => {
+    const on = key === active;
+    return (
+      <Link key={key} href={href} aria-current={on ? "page" : undefined} className={extra}>
+        <span className="pill"><Icon color={on ? "#2F5A2A" : "#5C675E"} width={on ? 2 : 1.8} /></span>
+        {label}
+      </Link>
+    );
+  };
   return (
     <nav className="tabbar" aria-label="Trip sections">
-      {tabs.map(({ key, label, href, Icon }) => {
-        const on = key === active;
-        return (
-          <Link key={key} href={href} aria-current={on ? "page" : undefined}>
-            <span className="pill"><Icon color={on ? "#2F5A2A" : "#5C675E"} width={on ? 2 : 1.8} /></span>
-            {label}
-          </Link>
-        );
-      })}
+      {tabs.map(({ key, label, href, Icon }) => tab(key, label, href, Icon))}
+      <span className="tab-sep" aria-hidden="true" />
+      {tab("household", "Household", `/t/${tripId}/household`, IconHome, "tab-global")}
     </nav>
   );
 }

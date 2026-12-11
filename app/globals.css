@@ -193,3 +193,29 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
 
 /* Status chips */
 .chip.invited { background: var(--butter); color: var(--butter-ink); }
+
+/* Tab bar divider: Household is yours across trips, not part of this trip */
+.tabbar .tab-sep { flex: none; width: 1.5px; margin: 8px 4px 22px; background: var(--line); border-radius: 1px; }
+.tabbar a.tab-global .pill { box-shadow: inset 0 0 0 1.5px var(--line); }
+.tabbar a.tab-global[aria-current="page"] .pill { box-shadow: none; }
+
+/* Inputs with a clear button */
+.clearable { position: relative; }
+.clearable .input { padding-right: 40px; }
+.clearable .clear-x { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border: 0; background: transparent; border-radius: 10px; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+
+/* A pill that holds an icon and an input side by side */
+.input-row { display: flex; align-items: center; gap: 8px; height: 46px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--oat); padding: 0 12px; }
+.input-row input { flex: 1; min-width: 0; height: 100%; border: 0; background: transparent; font-size: 14px; font-weight: 600; color: var(--ink); padding: 0; }
+.input-row input:focus { outline: none; }
+.input-row:focus-within { border-color: #9CC48F; }
+.input-row svg { flex: none; }
+
+/* Checklist circle on the right */
+.check-btn { flex: none; width: 44px; height: 44px; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; padding: 0; }
+.seg.mini { padding: 2px; border-radius: 12px; }
+.seg.mini button { height: 30px; border-radius: 10px; font-size: 13px; padding: 0 10px; }
+
+/* Separates things that are yours everywhere from things on this trip */
+.trip-divider { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; color: var(--muted); font-size: 13px; font-weight: 700; }
+.trip-divider::before, .trip-divider::after { content: ""; flex: 1; height: 1.5px; background: var(--line); }

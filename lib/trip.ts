@@ -8,7 +8,7 @@ export type Trip = {
   id: string; name: string; location: string | null; location_url: string | null;
   start_date: string; end_date: string;
   ideas_close: string | null; voting_ends: string | null; draft_due: string | null; approval_due: string | null;
-  meal_defaults: MealDefaults; meal_change_mode: string; created_by: string | null; join_token: string;
+  meal_defaults: MealDefaults; meal_change_mode: string; created_by: string | null; join_token: string; setup_done: string[];
 };
 export type Person = {
   id: string; profile_id: string | null; household_id: string | null; name: string; email: string | null;
@@ -22,7 +22,8 @@ export type EventRow = {
   attendee_ids: string[] | null; cost_per_person_cents: number | null; needs_tickets: boolean;
   ticket_status: "to_buy" | "bought" | null; ticket_holder_id: string | null; purchase_deadline: string | null;
 };
-export type Block = { id: string; trip_id: string; title: string; start_time: string; end_time: string; days: string[] | null; person_ids: string[] };
+// A nap or quiet time that belongs to a person and repeats every day of every trip
+export type Block = { id: string; person_id: string; title: string; start_time: string; end_time: string };
 export type TripStatus = "invited" | "joined" | "declined";
 
 export type Member = Person & {
@@ -69,24 +70,24 @@ export function useTrip(tripId: string | undefined) {
   const load = useCallback(async () => {
     if (!tripId) return;
     const s = sb();
-    const [{ data: auth }, trip, tp, meals, events, blocks] = await Promise.all([
+    const [{ data: auth }, trip, tp, meals, events] = await Promise.all([
       s.auth.getUser(),
       s.from("trips").select("*").eq("id", tripId).maybeSingle(),
       s.from("trip_people").select("*, people!trip_people_person_id_fkey(*)").eq("trip_id", tripId),
       s.from("meals").select("*").eq("trip_id", tripId),
       s.from("events").select("*").eq("trip_id", tripId).neq("status", "dropped"),
-      s.from("recurring_blocks").select("*").eq("trip_id", tripId),
     ]);
-    const err = trip.error || tp.error || meals.error || events.error || blocks.error;
+    const err = trip.error || tp.error || meals.error || events.error;
     if (err) { setError(err.message); setLoading(false); return; }
     if (!trip.data) { setError("not_found"); setLoading(false); return; }
 
     const rows = tp.data ?? [];
     const personIds = rows.map((r) => r.person_id);
     const hIds = [...new Set(rows.map((r) => (r.people as Person).household_id).filter(Boolean))] as string[];
-    const [notesRes, hRes] = await Promise.all([
+    const [notesRes, hRes, blocksRes] = await Promise.all([
       personIds.length ? s.from("food_notes").select("*").in("person_id", personIds) : Promise.resolve({ data: [] }),
       hIds.length ? s.from("households").select("id, name").in("id", hIds) : Promise.resolve({ data: [] }),
+      personIds.length ? s.from("person_blocks").select("*").in("person_id", personIds) : Promise.resolve({ data: [] }),
     ]);
     const notes = (notesRes.data ?? []) as FoodNote[];
     const hNames = new Map(((hRes.data ?? []) as { id: string; name: string }[]).map((h) => [h.id, h.name]));
@@ -124,7 +125,7 @@ export function useTrip(tripId: string | undefined) {
       groups, members, declined: all.filter((m) => m.status === "declined"), byId,
       meals: (meals.data ?? []) as MealRow[],
       events: (events.data ?? []) as EventRow[],
-      blocks: (blocks.data ?? []) as Block[],
+      blocks: ((blocksRes.data ?? []) as Block[]).filter((b) => members.some((m) => m.id === b.person_id)),
     });
     setError(null);
     setLoading(false);
@@ -144,6 +145,7 @@ export function useTrip(tripId: string | undefined) {
     for (const table of ["meals", "events", "trip_people"]) {
       ch.on("postgres_changes", { event: "*", schema: "public", table, filter: `trip_id=eq.${tripId}` }, bump);
     }
+    ch.on("postgres_changes", { event: "*", schema: "public", table: "person_blocks" }, bump);
     ch.subscribe();
     const onFocus = () => bump();
     window.addEventListener("focus", onFocus);

@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { sb, friendly } from "@/lib/supabase.ts";
 import { useAuth } from "@/lib/auth.tsx";
 import type { Person } from "@/lib/trip.ts";
-import { Avatar, IconCheck, IconPlus, IconTrash } from "./ui.tsx";
+import { Avatar, IconCheck, IconPlus, IconTrash, Seg } from "./ui.tsx";
+import { AgeOrBirthday, ClearableInput } from "./fields.tsx";
 
 type Row = { name: string; email: string; birth: string; kid: boolean };
 type KnownGroup = { key: string; name: string; people: Person[] };
@@ -119,12 +120,14 @@ export function InvitePeople({ tripId, excludeIds, onInvited, submitLabel }: {
               <input className="input" placeholder="Name" aria-label="Name" value={r.name} onChange={(e) => setRows(rows.map((x, j) => j === i ? { ...x, name: e.target.value } : x))} />
               {rows.length > 1 && <button type="button" className="cal-nav" style={{ flex: "none" }} aria-label="Remove" onClick={() => setRows(rows.filter((_, j) => j !== i))}><IconTrash size={17} color="#5C675E" /></button>}
             </div>
-            {!r.kid && <input className="input" type="email" inputMode="email" autoComplete="off" placeholder="Email (optional)" aria-label="Email" value={r.email} onChange={(e) => setRows(rows.map((x, j) => j === i ? { ...x, email: e.target.value } : x))} />}
-            <div className="row" style={{ gap: 8 }}>
-              <button type="button" className={`chip ${r.kid ? "butter" : ""}`} aria-pressed={r.kid} onClick={() => setRows(rows.map((x, j) => j === i ? { ...x, kid: !x.kid, email: "" } : x))}>Child</button>
-              {r.kid && <input className="input" type="date" aria-label="Birth date" style={{ flex: 1, height: 40 }} value={r.birth} onChange={(e) => setRows(rows.map((x, j) => j === i ? { ...x, birth: e.target.value } : x))} />}
-              {r.kid && <span className="sub small">for shares</span>}
-            </div>
+            <Seg value={r.kid ? "kid" : "adult"} onChange={(v) => setRows(rows.map((x, j) => j === i ? { ...x, kid: v === "kid", email: v === "kid" ? "" : x.email, birth: v === "kid" ? x.birth : "" } : x))}
+              options={[{ value: "adult", label: "Adult" }, { value: "kid", label: "Child" }]} />
+            {r.kid ? (
+              <AgeOrBirthday value={r.birth} onChange={(b) => setRows(rows.map((x, j) => j === i ? { ...x, birth: b } : x))} />
+            ) : (
+              <ClearableInput type="email" inputMode="email" label="Email" placeholder="Email (optional)" value={r.email}
+                onChange={(v) => setRows(rows.map((x, j) => j === i ? { ...x, email: v } : x))} />
+            )}
           </div>
         ))}
         <button type="button" className="btn dashed" onClick={() => setRows([...rows, blank()])}><IconPlus size={18} />Add another person</button>

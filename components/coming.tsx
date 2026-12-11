@@ -7,7 +7,7 @@ export function ComingSoon({ tab, title, blurb, bullets }: { tab: "ideas" | "gro
   const { data } = useTripCtx();
   return (
     <main className="page">
-      <TopBar back={`/t/${data.trip.id}`} title={title} sub={data.trip.name} />
+      <TopBar back={tab === "groceries" ? `/t/${data.trip.id}/meals` : `/t/${data.trip.id}`} title={title} sub={data.trip.name} />
       <div className="stack">
         <div className="card hero">
           <div className="h-card">Coming in the next build round</div>
@@ -20,7 +20,7 @@ export function ComingSoon({ tab, title, blurb, bullets }: { tab: "ideas" | "gro
           </ul>
         </div>
       </div>
-      <TabBar tripId={data.trip.id} active={tab} />
+      <TabBar tripId={data.trip.id} active={tab === "groceries" ? "meals" : tab} />
     </main>
   );
 }

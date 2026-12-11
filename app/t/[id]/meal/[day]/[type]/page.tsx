@@ -7,7 +7,7 @@ import { presentAt } from "@/lib/trip.ts";
 import { MEAL_TYPES, slotsForDay, type MealRow, type MealType } from "@/lib/meals.ts";
 import { dayLong, fmtTime, monthDay, tsTime } from "@/lib/dates.ts";
 import { pc } from "@/lib/colors.ts";
-import { Avatar, Field, FoodNoteChip, IconLink, IconPlus, IconTrash, Seg, Sheet, Spinner, TopBar, useToast } from "@/components/ui.tsx";
+import { Avatar, Field, FoodNoteChip, IconLink, IconX, IconPlus, IconTrash, Seg, Sheet, Spinner, TopBar, useToast } from "@/components/ui.tsx";
 
 type Mode = "cook" | "order" | "eat_out";
 type Ing = { id?: string; name: string; amount: string; unit: string };
@@ -211,10 +211,10 @@ export default function MealPage() {
         {mode === "cook" && (
           <div className="card">
             <div className="h-item">Recipe</div>
-            <label className="row input" style={{ gap: 8 }}>
+            <label className="input-row">
               <IconLink size={18} color="#5C675E" />
-              <input aria-label="Recipe link" placeholder="Paste a recipe link (optional)" value={recipeUrl} onChange={(e) => setRecipeUrl(e.target.value)} disabled={!canEdit}
-                style={{ flex: 1, minWidth: 0, border: 0, background: "transparent", fontSize: 14 }} />
+              <input aria-label="Recipe link" type="url" inputMode="url" placeholder="Paste a recipe link (optional)" value={recipeUrl} onChange={(e) => setRecipeUrl(e.target.value)} disabled={!canEdit} />
+              {recipeUrl && canEdit && <button type="button" className="clear-x" style={{ position: "static", transform: "none", width: 30, height: 30 }} aria-label="Clear recipe link" onClick={() => setRecipeUrl("")}><IconX size={16} /></button>}
             </label>
             <div className="list">
               {ings.map((ing, i) => {

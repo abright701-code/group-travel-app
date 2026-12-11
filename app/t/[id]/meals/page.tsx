@@ -5,7 +5,7 @@ import { useTripCtx } from "@/lib/tripctx.tsx";
 import { dayLong, fmtTime, monthDay, tripDays } from "@/lib/dates.ts";
 import { slotsForDay } from "@/lib/meals.ts";
 import { pc } from "@/lib/colors.ts";
-import { Avatar, Seg, TabBar, TopBar } from "@/components/ui.tsx";
+import { Avatar, IconCart, IconChevron, Seg, TabBar, TopBar } from "@/components/ui.tsx";
 
 export default function MealsPage() {
   const { data } = useTripCtx();
@@ -18,8 +18,13 @@ export default function MealsPage() {
 
   return (
     <main className="page">
-      <TopBar back={`/t/${trip.id}`} title="Meals" sub={`${all.length} meals · ${open} open${mineCount ? ` · ${mineCount} yours` : ""}`} />
+      <TopBar title="Meals" sub={`${all.length} meals · ${open} open${mineCount ? ` · ${mineCount} yours` : ""}`} />
       <div className="stack s9">
+        <Link href={`/t/${trip.id}/groceries`} className="card soft" style={{ textDecoration: "none", color: "var(--ink)", minHeight: 56, padding: "10px 14px" }}>
+          <span className="check" style={{ background: "var(--leaf)", boxShadow: "none", width: 36, height: 36, borderRadius: 12 }}><IconCart size={19} color="#2F5A2A" /></span>
+          <div className="grow"><div className="strong">Grocery list</div><div className="sub">Everything the claimed meals need, combined</div></div>
+          <IconChevron color="#5C675E" />
+        </Link>
         <Seg value={filter} onChange={setFilter} options={[{ value: "all", label: "All" }, { value: "open", label: `Open (${open})` }, { value: "mine", label: "Mine" }]} />
         {days.map((day) => {
           const slots = slotsForDay(day, trip.meal_defaults, data.meals).filter((s) => s.enabled).filter((s) =>

@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { defaultWeight, weightFor } from "../lib/weights.ts";
 import { slotsForDay, type MealDefaults, type MealRow } from "../lib/meals.ts";
-import { dateRange, fmtTime, tripDays } from "../lib/dates.ts";
+import { ageOn, birthFromAge, dateRange, fmtTime, tripDays } from "../lib/dates.ts";
+import { groupBlocks } from "../lib/agenda.ts";
 
 const D: MealDefaults = {
   breakfast: { on: true, time: "08:30" }, brunch: { on: false, time: "10:30" },
@@ -50,4 +51,27 @@ test("dates", () => {
   assert.equal(dateRange("2026-07-16", "2026-07-19"), "Jul 16 to 19");
   assert.equal(dateRange("2026-07-30", "2026-08-02"), "Jul 30 to Aug 2");
   assert.equal(fmtTime("18:30:00"), "6:30 PM"); assert.equal(fmtTime("12:00"), "12 PM"); assert.equal(fmtTime("00:15"), "12:15 AM");
+});
+
+test("age entry becomes a birthday that keeps counting", () => {
+  assert.equal(birthFromAge(3, "2026-12-11"), "2023-12-11");
+  assert.equal(ageOn(birthFromAge(3, "2026-12-11"), "2026-12-11"), 3);
+  assert.equal(ageOn(birthFromAge(3, "2026-12-11"), "2027-12-11"), 4);
+  assert.equal(birthFromAge(1, "2028-02-29"), "2027-02-28");
+});
+
+test("naps group by name and time, only for people present", () => {
+  const blocks = [
+    { id: "1", person_id: "a", title: "Nap", start_time: "13:00:00", end_time: "15:00:00" },
+    { id: "2", person_id: "b", title: "nap", start_time: "13:00", end_time: "15:00" },
+    { id: "3", person_id: "c", title: "Nap", start_time: "13:00", end_time: "15:00" },
+  ];
+  const people = [
+    { id: "a", arrive_at: null, leave_at: null },
+    { id: "b", arrive_at: null, leave_at: null },
+    { id: "c", arrive_at: null, leave_at: "2026-07-17T11:00:00" },
+  ];
+  const g = groupBlocks("2026-07-17", blocks, people);
+  assert.equal(g.length, 1);
+  assert.deepEqual(g[0].person_ids, ["a", "b"]);
 });

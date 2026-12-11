@@ -4,12 +4,16 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { sb, friendly } from "@/lib/supabase.ts";
 import { useTripCtx } from "@/lib/tripctx.tsx";
-import { dateRange, dayShort, fmtTime, monthDay, tripDays } from "@/lib/dates.ts";
+import { dateRange, dayLong, dayShort, fmtTime, monthDay, tripDays } from "@/lib/dates.ts";
+import { MEAL_NAMES, MEAL_TYPES, slotsForDay, type MealDefaults, type MealType } from "@/lib/meals.ts";
+import { pc } from "@/lib/colors.ts";
 import { DateRange } from "@/components/daterange.tsx";
+import { ClearableInput } from "@/components/fields.tsx";
 import { InvitePeople } from "@/components/invite.tsx";
-import { MEAL_NAMES, MEAL_TYPES, slotsForDay, type MealDefaults } from "@/lib/meals.ts";
-import type { Block } from "@/lib/trip.ts";
 import { Avatar, AvatarStack, Field, IconChevron, IconPlus, IconTrash, Sheet, Switch, TopBar, useToast } from "@/components/ui.tsx";
+
+type TripPatch = Partial<{ name: string; location: string | null; start_date: string; end_date: string; ideas_close: string | null;
+  voting_ends: string | null; draft_due: string | null; approval_due: string | null; meal_defaults: MealDefaults }>;
 
 export default function SettingsPage() {
   const { data, reload } = useTripCtx();
@@ -17,27 +21,26 @@ export default function SettingsPage() {
   const org = data.isOrganizer;
   const router = useRouter();
   const { toast, toastNode } = useToast();
-  const [d, setD] = useState({ name: trip.name, location: trip.location ?? "", start: trip.start_date, end: trip.end_date, ideas: trip.ideas_close ?? "", voting: trip.voting_ends ?? "", draft: trip.draft_due ?? "", approval: trip.approval_due ?? "" });
+  const [name, setName] = useState(trip.name);
+  const [location, setLocation] = useState(trip.location ?? "");
+  const [range, setRange] = useState({ start: trip.start_date, end: trip.end_date });
+  const [keys, setKeys] = useState({ ideas_close: trip.ideas_close ?? "", voting_ends: trip.voting_ends ?? "", draft_due: trip.draft_due ?? "", approval_due: trip.approval_due ?? "" });
   const [defaults, setDefaults] = useState<MealDefaults>(trip.meal_defaults);
-  const [blockSheet, setBlockSheet] = useState<Block | "new" | null>(null);
-  const [inviting, setInviting] = useState(false);
   const [editDates, setEditDates] = useState(false);
+  const [inviting, setInviting] = useState(false);
+  const [mealSheet, setMealSheet] = useState<{ day: string; type: MealType } | null>(null);
   const onTrip = useMemo(() => new Set(data.members.map((m) => m.id)), [data.members]);
   useEffect(() => { setDefaults(trip.meal_defaults); }, [trip.meal_defaults]);
 
-  async function saveTrip() {
-    if (d.end < d.start) { toast("End date has to be on or after the start."); return; }
-    const { error } = await sb().from("trips").update({
-      name: d.name.trim() || trip.name, location: d.location.trim() || null, start_date: d.start, end_date: d.end,
-      ideas_close: d.ideas || null, voting_ends: d.voting || null, draft_due: d.draft || null, approval_due: d.approval || null,
-    }).eq("id", trip.id);
-    if (error) toast(friendly(error)); else { await reload(); toast("Saved"); }
+  // Everything saves as it changes
+  async function save(patch: TripPatch, msg = "Saved") {
+    const { error } = await sb().from("trips").update(patch).eq("id", trip.id);
+    if (error) toast(friendly(error)); else { await reload(); toast(msg); }
   }
 
   async function saveDefaults(next: MealDefaults) {
     setDefaults(next);
-    const { error } = await sb().from("trips").update({ meal_defaults: next }).eq("id", trip.id);
-    if (error) toast(friendly(error)); else reload();
+    await save({ meal_defaults: next });
   }
 
   async function leaveTrip() {
@@ -52,10 +55,16 @@ export default function SettingsPage() {
   }
 
   const days = tripDays(trip.start_date, trip.end_date);
+  const keyField = (k: keyof typeof keys, label: string) => (
+    <Field label={label}>
+      <ClearableInput type="date" label={label} value={keys[k]} disabled={!org}
+        onChange={(v) => setKeys({ ...keys, [k]: v })} onCommit={(v) => save({ [k]: v || null } as TripPatch, v ? "Saved" : "Cleared")} />
+    </Field>
+  );
 
   return (
     <main className="page">
-      <TopBar back={`/t/${trip.id}`} title="Trip settings" sub={org ? "You're an organizer" : "Only organizers can change most of these"} />
+      <TopBar back={`/t/${trip.id}`} title="Trip settings" sub={org ? "Changes save as you go" : "Only organizers can change most of these"} />
       <div className="stack">
         <div className="card">
           <div className="between">
@@ -69,33 +78,44 @@ export default function SettingsPage() {
           {org ? <button className="btn" onClick={() => setInviting(true)}><IconPlus size={18} color="#fff" width={2.2} />Invite people</button>
             : <Link className="btn soft" href={`/t/${trip.id}/household`}>Your household</Link>}
         </div>
+
         <div className="card">
           <div className="h-card">Dates and place</div>
-          <Field label="Trip name"><input className="input" value={d.name} disabled={!org} onChange={(e) => setD({ ...d, name: e.target.value })} /></Field>
-          <Field label="Where"><input className="input" value={d.location} disabled={!org} onChange={(e) => setD({ ...d, location: e.target.value })} /></Field>
+          <Field label="Trip name">
+            <ClearableInput label="Trip name" value={name} disabled={!org} onChange={setName}
+              onCommit={(v) => { if (!v.trim()) { toast("A trip needs a name"); return; } if (v.trim() !== trip.name) save({ name: v.trim() }); }} />
+          </Field>
+          <Field label="Where">
+            <ClearableInput label="Where" placeholder="Address or place name" value={location} disabled={!org} onChange={setLocation}
+              onCommit={(v) => { if (v.trim() !== (trip.location ?? "")) save({ location: v.trim() || null }, v.trim() ? "Saved" : "Cleared"); }} />
+          </Field>
           {org && editDates ? (
-            <DateRange start={d.start} end={d.end} onChange={(s0, e0) => setD({ ...d, start: s0, end: e0 })} />
+            <>
+              <DateRange start={range.start} end={range.end} onChange={(s0, e0) => {
+                setRange({ start: s0, end: e0 });
+                if (s0 && e0) { save({ start_date: s0, end_date: e0 }); setEditDates(false); }
+              }} />
+              <button className="btn xs ghost" style={{ alignSelf: "flex-start" }} onClick={() => { setRange({ start: trip.start_date, end: trip.end_date }); setEditDates(false); }}>Cancel</button>
+            </>
           ) : (
             <div className="field">
               <span className="label">Dates</span>
-              <button type="button" className="input" style={{ textAlign: "left" }} disabled={!org} onClick={() => setEditDates(true)}>
-                {d.start && d.end ? dateRange(d.start, d.end) : "Pick dates"}
+              <button type="button" className="input" style={{ textAlign: "left" }} disabled={!org} onClick={() => { setRange({ start: "", end: "" }); setEditDates(true); }}>
+                {dateRange(trip.start_date, trip.end_date)}
               </button>
             </div>
           )}
-          {org && <button className="btn soft" onClick={async () => { if (!d.end) { toast("Tap the last day of the trip too."); return; } await saveTrip(); setEditDates(false); }}>Save</button>}
         </div>
 
         <div className="card" id="key-dates">
           <div className="h-card">Key dates</div>
-          <div className="sub">Deadlines for planning, so everyone knows when to weigh in.</div>
+          <div className="sub">Deadlines for planning, so everyone knows when to weigh in. Clear any you don't need.</div>
           <div className="grid2">
-            <Field label="Ideas close"><input className="input" type="date" value={d.ideas} disabled={!org} onChange={(e) => setD({ ...d, ideas: e.target.value })} /></Field>
-            <Field label="Voting ends"><input className="input" type="date" value={d.voting} disabled={!org} onChange={(e) => setD({ ...d, voting: e.target.value })} /></Field>
-            <Field label="Draft due"><input className="input" type="date" value={d.draft} disabled={!org} onChange={(e) => setD({ ...d, draft: e.target.value })} /></Field>
-            <Field label="Approve by"><input className="input" type="date" value={d.approval} disabled={!org} onChange={(e) => setD({ ...d, approval: e.target.value })} /></Field>
+            {keyField("ideas_close", "Ideas close")}
+            {keyField("voting_ends", "Voting ends")}
+            {keyField("draft_due", "Draft due")}
+            {keyField("approval_due", "Approve by")}
           </div>
-          {org && <button className="btn" onClick={saveTrip}>Save dates</button>}
         </div>
 
         <div className="card" id="meal-times" style={{ gap: 6, paddingBottom: 6 }}>
@@ -106,8 +126,7 @@ export default function SettingsPage() {
               <div key={t} className="li">
                 <span className="grow" style={{ color: defaults[t].on ? "var(--ink)" : "var(--muted)" }}>{MEAL_NAMES[t]}</span>
                 <input className="input" type="time" style={{ width: 120, height: 40 }} value={defaults[t].time} disabled={!org} aria-label={`${MEAL_NAMES[t]} time`}
-                  onChange={(e) => setDefaults({ ...defaults, [t]: { ...defaults[t], time: e.target.value } })}
-                  onBlur={() => org && saveDefaults(defaults)} />
+                  onChange={(e) => e.target.value && saveDefaults({ ...defaults, [t]: { ...defaults[t], time: e.target.value } })} />
                 {org ? <Switch on={defaults[t].on} label={MEAL_NAMES[t]} onChange={(v) => saveDefaults({ ...defaults, [t]: { ...defaults[t], on: v } })} />
                   : <span className="chip">{defaults[t].on ? "On" : "Off"}</span>}
               </div>
@@ -118,45 +137,31 @@ export default function SettingsPage() {
 
         <div className="card" style={{ gap: 6, paddingBottom: 6 }}>
           <div className="h-card">By day</div>
-          <div className="sub">Tap a meal to skip, rename or move it for that day</div>
+          <div className="sub">Tap a meal to move, skip or combine it for that day</div>
           <div className="list">
             {days.map((day) => (
               <div key={day} className="li" style={{ alignItems: "flex-start", paddingTop: 10, paddingBottom: 10 }}>
                 <span className="strong" style={{ width: 56 }}>{dayShort(day)}<div className="sub" style={{ fontWeight: 500 }}>{monthDay(day)}</div></span>
                 <div className="wrap grow">
-                  {slotsForDay(day, trip.meal_defaults, data.meals).filter((s) => s.enabled || s.row?.enabled === false).map((s) => (
-                    <Link key={s.type} href={`/t/${trip.id}/meal/${day}/${s.type}`} className={`chip ${!s.enabled ? "" : s.changed ? "butter" : "leaf"}`}
-                      style={{ textDecoration: s.enabled ? "none" : "line-through" }}>
-                      {s.name}{s.enabled ? ` ${fmtTime(s.time)}` : ""}
-                    </Link>
-                  ))}
+                  {slotsForDay(day, trip.meal_defaults, data.meals)
+                    .filter((s) => s.enabled || s.type !== "brunch" || s.row?.enabled === false)
+                    .map((s) => (
+                      <button key={s.type} type="button" onClick={() => setMealSheet({ day, type: s.type })}
+                        className={`chip ${!s.enabled ? "" : s.changed ? "butter" : "leaf"}`}
+                        style={{ textDecoration: s.enabled ? "none" : "line-through", color: s.enabled ? undefined : "var(--muted)" }}>
+                        {s.name}{s.enabled ? ` ${fmtTime(s.time)}` : ""}
+                        {s.row?.owner_person_id && <span className="dot" style={{ width: 7, height: 7, background: pc(data.byId.get(s.row.owner_person_id)?.color).ring }} />}
+                      </button>
+                    ))}
                 </div>
               </div>
             ))}
           </div>
-          <div className="row sub" style={{ gap: 12, padding: "6px 0 8px" }}>
+          <div className="row sub" style={{ gap: 12, padding: "6px 0 8px", flexWrap: "wrap" }}>
             <span className="row" style={{ gap: 4 }}><span className="dot" style={{ background: "#74B356" }} />Default</span>
-            <span className="row" style={{ gap: 4 }}><span className="dot" style={{ background: "#E8B92E" }} />Changed for that day</span>
+            <span className="row" style={{ gap: 4 }}><span className="dot" style={{ background: "#E8B92E" }} />Changed that day</span>
             <span className="row" style={{ gap: 4 }}><span className="dot" style={{ background: "#CFCBBF" }} />Skipped</span>
           </div>
-        </div>
-
-        <div className="card" id="blocks">
-          <div className="h-card">Naps and quiet time</div>
-          <div className="sub">Recurring blocks show on the calendar so plans work around them. Anyone can add one.</div>
-          {data.blocks.map((b) => {
-            const people = b.person_ids.map((id) => data.byId.get(id)).filter(Boolean);
-            return (
-              <button key={b.id} className="row" style={{ minHeight: 48, border: 0, background: "var(--butter)", borderRadius: 16, padding: "8px 12px", textAlign: "left" }} onClick={() => setBlockSheet(b)}>
-                <div className="grow">
-                  <div className="strong">{b.title}</div>
-                  <div className="small" style={{ color: "var(--butter-ink)", fontWeight: 600 }}>{fmtTime(b.start_time)} to {fmtTime(b.end_time)} · {b.days ? `${b.days.length} days` : "every day"}</div>
-                </div>
-                <span className="av-stack">{people.map((p) => <Avatar key={p!.id} name={p!.name} color={p!.color} size={26} ring="var(--butter)" />)}</span>
-              </button>
-            );
-          })}
-          <button className="btn dashed" onClick={() => setBlockSheet("new")}><IconPlus size={18} />Add a nap or quiet time</button>
         </div>
 
         <div className="card">
@@ -167,70 +172,133 @@ export default function SettingsPage() {
       <Sheet open={inviting} onClose={() => setInviting(false)} title="Invite people">
         <InvitePeople tripId={trip.id} excludeIds={onTrip} onInvited={async (n) => { setInviting(false); await reload(); toast(`${n} invited`); }} />
       </Sheet>
-      <BlockSheet block={blockSheet} onClose={() => setBlockSheet(null)} onSaved={async (msg) => { setBlockSheet(null); await reload(); toast(msg); }} />
+      {mealSheet && <MealQuickSheet day={mealSheet.day} type={mealSheet.type} onClose={() => setMealSheet(null)} onSaved={async (msg) => { await reload(); toast(msg); }} />}
       {toastNode}
     </main>
   );
 }
 
-function BlockSheet({ block, onClose, onSaved }: { block: Block | "new" | null; onClose: () => void; onSaved: (msg: string) => void }) {
-  const { data } = useTripCtx();
-  const days = tripDays(data.trip.start_date, data.trip.end_date);
-  const [title, setTitle] = useState("");
-  const [start, setStart] = useState("13:00");
-  const [end, setEnd] = useState("15:00");
-  const [people, setPeople] = useState<string[]>([]);
-  const [onDays, setOnDays] = useState<string[] | null>(null);
-  useEffect(() => {
-    if (!block) return;
-    if (block === "new") { setTitle("Nap"); setStart("13:00"); setEnd("15:00"); setPeople([]); setOnDays(null); }
-    else { setTitle(block.title); setStart(block.start_time.slice(0, 5)); setEnd(block.end_time.slice(0, 5)); setPeople(block.person_ids); setOnDays(block.days); }
-  }, [block]);
-  if (!block) return null;
+type Ingredient = { name: string; amount: number | null; unit: string | null };
 
-  async function save() {
-    const { data: u } = await sb().auth.getUser();
-    const payload = { trip_id: data.trip.id, title: title.trim() || "Quiet time", start_time: start, end_time: end, person_ids: people, days: onDays && onDays.length < days.length ? onDays : null };
-    const { error } = block === "new"
-      ? await sb().from("recurring_blocks").insert({ ...payload, created_by: u.user?.id })
-      : await sb().from("recurring_blocks").update(payload).eq("id", (block as Block).id);
-    if (error) alert(friendly(error)); else onSaved("Saved");
+// Quick edit for one meal on one day: time, skip, brunch, and who has it
+function MealQuickSheet({ day, type, onClose, onSaved }: { day: string; type: MealType; onClose: () => void; onSaved: (msg: string) => void }) {
+  const { data } = useTripCtx();
+  const { trip } = data;
+  const slots = slotsForDay(day, trip.meal_defaults, data.meals);
+  const slot = slots.find((s) => s.type === type)!;
+  const row = slot.row;
+  const def = trip.meal_defaults[type];
+  const brunch = slots.find((s) => s.type === "brunch")!;
+  const combined = brunch.enabled && (type === "breakfast" || type === "lunch") && !slot.enabled;
+  const owner = row?.owner_person_id ? data.byId.get(row.owner_person_id) : null;
+  const cleanup = row?.cleanup_person_id ? data.byId.get(row.cleanup_person_id) : null;
+  const [time, setTime] = useState(slot.time);
+  const [open, setOpen] = useState(false);
+  const [ings, setIngs] = useState<Ingredient[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const canEdit = data.isOrganizer || (!!owner && owner.id === data.myPersonId);
+
+  useEffect(() => {
+    if (!open || !row || ings) return;
+    sb().from("meal_ingredients").select("name, amount, unit").eq("meal_id", row.id).then(({ data: d }) => setIngs((d ?? []) as Ingredient[]));
+  }, [open, row, ings]);
+
+  async function upsert(rows: Record<string, unknown>[], msg: string) {
+    setBusy(true);
+    const { error } = await sb().from("meals").upsert(rows.map((r) => ({ trip_id: trip.id, day, updated_at: new Date().toISOString(), ...r })), { onConflict: "trip_id,day,meal_type" });
+    setBusy(false);
+    if (error) alert(friendly(error)); else onSaved(msg);
   }
-  async function remove() {
-    if (block === "new" || !block) return;
-    const { error } = await sb().from("recurring_blocks").delete().eq("id", block.id);
-    if (error) alert(friendly(error)); else onSaved("Removed");
+
+  const claimedNote = (t: MealType) => {
+    const r = slots.find((s) => s.type === t)?.row;
+    const o = r?.owner_person_id ? data.byId.get(r.owner_person_id) : null;
+    return o ? `${MEAL_NAMES[t]} is claimed by ${o.name}.` : "";
+  };
+
+  async function combine() {
+    const warn = [claimedNote("breakfast"), claimedNote("lunch")].filter(Boolean).join(" ");
+    if (warn && !confirm(`${warn} Combine anyway? They'll stay attached to it, but it won't show that day.`)) return;
+    // Brunch on for the day; breakfast and lunch follow the brunch rule unless they were forced on
+    await upsert([
+      { meal_type: "brunch", enabled: true },
+      { meal_type: "breakfast", enabled: null },
+      { meal_type: "lunch", enabled: null },
+    ], `Breakfast and lunch combined into brunch on ${dayLong(day)}`);
   }
-  const toggle = (list: string[], v: string) => list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
+  async function split() {
+    await upsert([{ meal_type: "brunch", enabled: false }], `Breakfast and lunch are back on ${dayLong(day)}`);
+  }
+
+  const verb = row?.mode === "order" ? "is ordering" : row?.mode === "eat_out" ? "is taking everyone out" : "is cooking";
 
   return (
-    <Sheet open onClose={onClose} title={block === "new" ? "Add a recurring block" : "Edit block"}>
+    <Sheet open onClose={onClose} title={`${dayLong(day)} ${slot.name.toLowerCase()}`}>
       <div className="card">
-        <Field label="What is it"><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Charlie's nap" /></Field>
-        <div className="grid2">
-          <Field label="From"><input className="input" type="time" value={start} onChange={(e) => setStart(e.target.value)} /></Field>
-          <Field label="To"><input className="input" type="time" value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
-        </div>
-      </div>
-      <div className="card">
-        <div className="h-item">Who</div>
-        <div className="wrap">
-          {data.members.map((m) => (
-            <button key={m.id} className={`chip ${people.includes(m.id) ? "leaf" : ""}`} aria-pressed={people.includes(m.id)} onClick={() => setPeople(toggle(people, m.id))}>{m.name}</button>
-          ))}
-        </div>
-      </div>
-      <div className="card">
-        <div className="between"><div className="h-item">Every day</div><Switch on={onDays === null} label="Every day" onChange={(v) => setOnDays(v ? null : [...days])} /></div>
-        {onDays !== null && (
-          <div className="wrap">
-            {days.map((dd) => <button key={dd} className={`chip ${onDays.includes(dd) ? "leaf" : ""}`} aria-pressed={onDays.includes(dd)} onClick={() => setOnDays(toggle(onDays, dd))}>{dayShort(dd)} {monthDay(dd)}</button>)}
-          </div>
+        {combined ? (
+          <>
+            <div className="sub">Combined into brunch at {fmtTime(brunch.time)} on this day.</div>
+            {canEdit && <button className="btn soft" onClick={split} disabled={busy}>Split back into breakfast and lunch</button>}
+          </>
+        ) : (
+          <>
+            <div className="between">
+              <div><div className="h-item">On {dayLong(day)}</div><div className="sub">{slot.enabled ? "Turn off to skip it this day" : "Skipped this day. Turn on to add it back."}</div></div>
+              <Switch on={slot.enabled} label="Meal on this day" onChange={(v) => canEdit && upsert([{ meal_type: type, enabled: v === def.on && type !== "breakfast" && type !== "lunch" ? null : v }], v ? "Added back" : "Skipped")} />
+            </div>
+            {slot.enabled && (
+              <Field label="Time">
+                <input className="input" type="time" value={time} disabled={!canEdit} onChange={(e) => {
+                  setTime(e.target.value);
+                  if (e.target.value) upsert([{ meal_type: type, time: e.target.value === def.time ? null : e.target.value }], "Time saved");
+                }} />
+              </Field>
+            )}
+            {slot.enabled && time !== def.time && <div className="sub">Default is {fmtTime(def.time)}.</div>}
+            {canEdit && (type === "breakfast" || type === "lunch") && slot.enabled && (
+              <button className="btn soft" onClick={combine} disabled={busy}>Combine breakfast and lunch into brunch</button>
+            )}
+            {canEdit && type === "brunch" && slot.enabled && (
+              <button className="btn soft" onClick={split} disabled={busy}>Split back into breakfast and lunch</button>
+            )}
+          </>
         )}
+        {!canEdit && <div className="sub">Only organizers or whoever claimed it can change this meal.</div>}
       </div>
-      <button className="btn" onClick={save}>Save</button>
-      {block !== "new" && <button className="btn danger" onClick={remove}><IconTrash size={18} />Remove</button>}
+
+      {owner ? (
+        <div className="card" style={{ background: pc(owner.color).bg }}>
+          <div className="row">
+            <Avatar name={owner.name} color={owner.color} size={34} ring={pc(owner.color).bg} />
+            <div className="grow">
+              <div className="h-item">{row?.title || row?.restaurant_name || slot.name}</div>
+              <div style={{ fontSize: 13, fontWeight: 600, color: pc(owner.color).ink }}>{owner.id === data.myPersonId ? "You" : owner.name} {verb}{cleanup ? ` · ${cleanup.name} cleans up` : " · cleanup open"}</div>
+            </div>
+          </div>
+          <button className="btn xs ghost" style={{ alignSelf: "flex-start" }} onClick={() => setOpen(!open)}>{open ? "Hide details" : "Show details"}</button>
+          {open && (
+            <div style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 14 }}>
+              {row?.recipe_url && <div><b>Recipe:</b> <a href={row.recipe_url} target="_blank" rel="noreferrer">{row.recipe_url.replace(/^https?:\/\//, "").slice(0, 40)}</a></div>}
+              {row?.mode === "cook" && (
+                <div><b>Ingredients:</b> {ings === null ? "Loading…" : ings.length ? ings.map((i) => [i.amount, i.unit, i.name].filter(Boolean).join(" ")).join(", ") : "None added"}</div>
+              )}
+              {row?.restaurant_address && <div><b>Where:</b> {row.restaurant_address}</div>}
+              {row?.restaurant_hours && <div><b>Hours:</b> {row.restaurant_hours}</div>}
+              {row?.order_how && <div><b>Order:</b> {row.order_how}{row.order_fulfillment ? ` · ${row.order_fulfillment}` : ""}</div>}
+              {row?.mode === "eat_out" && <div><b>Paying:</b> {row.pay_mode === "one_payer" ? "One person pays, split by household" : "Each household pays its own"}</div>}
+              {row?.est_cost_cents != null && <div><b>Estimated cost:</b> ${(row.est_cost_cents / 100).toFixed(2)}</div>}
+              <div><b>Eating:</b> {row?.eater_ids ? `${row.eater_ids.length} people` : "Everyone there"}</div>
+              {row?.notes && <div><b>Notes:</b> {row.notes}</div>}
+              <Link className="btn xs soft" style={{ alignSelf: "flex-start" }} href={`/t/${trip.id}/meal/${day}/${type}`}>Open the full meal</Link>
+            </div>
+          )}
+        </div>
+      ) : slot.enabled && (
+        <div className="card flat" style={{ border: "2px dashed var(--dash)" }}>
+          <div className="sub">Nobody has claimed this yet.</div>
+          <Link className="btn xs soft" style={{ alignSelf: "flex-start" }} href={`/t/${trip.id}/meal/${day}/${type}`}>Claim it</Link>
+        </div>
+      )}
     </Sheet>
   );
 }
-

@@ -21,7 +21,7 @@ export default function TodayPage() {
   const [day, setDay] = useState(initial);
   useEffect(() => { if (!days.includes(day)) setDay(days[0]); }, [days, day]);
 
-  const items = agendaForDay(day, trip.meal_defaults, data.meals, data.events, data.blocks);
+  const items = agendaForDay(day, trip.meal_defaults, data.meals, data.events, data.blocks, data.members);
   const needsSetup = data.isOrganizer && data.groups.length <= 1 && data.members.length <= (data.groups[0]?.members.length ?? 1);
   const useLong = days.length > 7;
 
@@ -186,11 +186,11 @@ function TimelineRow({ item, data, day }: { item: AgendaItem; data: TripData; da
     const people = b.person_ids.map((id) => data.byId.get(id)).filter(Boolean) as Member[];
     const first = people[0];
     body = (
-      <Link href={`/t/${tripId}/settings#blocks`} className="slot" style={{ background: "var(--butter)", flexDirection: "row", alignItems: "center", gap: 10 }}>
+      <Link href={`/t/${tripId}/household`} className="slot" style={{ background: "var(--butter)", flexDirection: "row", alignItems: "center", gap: 10 }}>
         {first && <Avatar name={first.name} color={first.color} size={32} ring="var(--butter)" />}
         <div className="grow">
           <div className="h-item">{b.title}, {fmtTime(b.start_time)} to {fmtTime(b.end_time)}</div>
-          <div style={{ fontSize: 13, color: "var(--butter-ink)", fontWeight: 600 }}>{people.map((p) => p.name).join(", ") || "Quiet time"} · {b.days ? "some days" : "every day"}</div>
+          <div style={{ fontSize: 13, color: "var(--butter-ink)", fontWeight: 600 }}>{people.map((p) => p.name).join(", ")} · every day</div>
         </div>
         <IconRepeat size={18} color="#6A5100" width={2} />
       </Link>

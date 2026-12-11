@@ -87,3 +87,12 @@ export function ageOn(birth: string, on: string): number {
   if (m < 0 || (m === 0 && d.getUTCDate() < b.getUTCDate())) age--;
   return age;
 }
+
+// A parent can give an age instead of a birthday. We store that many years before `today`
+// (Feb 29 becomes Feb 28 in non-leap years) so the age keeps counting up.
+export function birthFromAge(age: number, today = localToday()): string {
+  const y = Number(today.slice(0, 4)) - age;
+  let md = today.slice(5);
+  if (md === "02-29" && !(y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0))) md = "02-28";
+  return `${String(y).padStart(4, "0")}-${md}`;
+}

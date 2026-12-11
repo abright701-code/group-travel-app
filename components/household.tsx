@@ -6,7 +6,9 @@ import { COLOR_NAMES, pc } from "@/lib/colors.ts";
 import { defaultWeight, fmtShares } from "@/lib/weights.ts";
 import { ageOn, localToday } from "@/lib/dates.ts";
 import type { FoodNote, Person } from "@/lib/trip.ts";
-import { Avatar, Field, FoodNoteChip, IconPlus, IconTrash, IconUsers, Seg, Sheet, useToast } from "./ui.tsx";
+import { Avatar, Field, FoodNoteChip, IconPlus, IconRepeat, IconTrash, IconUsers, Seg, Sheet, useToast } from "./ui.tsx";
+import { AgeOrBirthday, ClearableInput } from "./fields.tsx";
+import { fmtTime } from "@/lib/dates.ts";
 
 export type HMember = Person & { notes: FoodNote[] };
 type Pending = { id: string; person: Person };
@@ -140,9 +142,9 @@ function AddPersonSheet({ open, onClose, onDone }: { open: boolean; onClose: () 
         <Field label="Name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} autoFocus /></Field>
         <Seg value={kid ? "kid" : "adult"} onChange={(v) => setKid(v === "kid")} options={[{ value: "adult", label: "Adult" }, { value: "kid", label: "Child" }]} />
         {kid ? (
-          <Field label="Birth date (for shares)"><input className="input" type="date" value={birth} onChange={(e) => setBirth(e.target.value)} /></Field>
+          <AgeOrBirthday value={birth} onChange={setBirth} />
         ) : (
-          <Field label="Email (optional)"><input className="input" type="email" inputMode="email" placeholder="Invites them to the app" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+          <Field label="Email (optional)"><ClearableInput type="email" inputMode="email" label="Email" placeholder="Invites them to the app" value={email} onChange={setEmail} /></Field>
         )}
         <div className="sub">{kid ? "Kids don't need an account. They come along on your trips." : "With an email, they'll land in your household when they sign up. If they already have an account, we'll ask them first."}</div>
         {error && <div className="err">{error}</div>}
@@ -240,9 +242,9 @@ export function PersonSheet({ open, person, isMe, onClose, onSaved }: {
         <div className="card">
           <Field label="Name"><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></Field>
           {!person.profile_id && (
-            <Field label="Email (optional)"><input className="input" type="email" inputMode="email" placeholder="Invites them to the app" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+            <Field label="Email (optional)"><ClearableInput type="email" inputMode="email" label="Email" placeholder="Invites them to the app" value={email} onChange={setEmail} /></Field>
           )}
-          <Field label="Birth date (for kids' shares)"><input className="input" type="date" value={birth} onChange={(e) => setBirth(e.target.value)} /></Field>
+          <AgeOrBirthday value={birth} onChange={setBirth} />
           <div className="field">
             <span className="label">Color</span>
             <div className="wrap">
@@ -259,6 +261,7 @@ export function PersonSheet({ open, person, isMe, onClose, onSaved }: {
         <div className="card"><div className="sub">{person.name} has their own account, so they edit their own details.</div></div>
       )}
       <FoodNotesEditor person={person} canEdit={editable} onChanged={() => onSaved()} />
+      <NapsEditor person={person} canEdit={editable} />
       {(isMe || !person.profile_id) && <button className="btn danger" onClick={remove} disabled={busy}><IconTrash size={18} />{isMe ? "Leave household" : "Remove from household"}</button>}
     </Sheet>
   );
@@ -298,6 +301,58 @@ export function FoodNotesEditor({ person, canEdit, onChanged }: { person: HMembe
           <div className="sub">Shows on every meal they eat. Only people on the same trip can see it.</div>
         </>
       )}
+    </div>
+  );
+}
+
+type PBlock = { id: string; title: string; start_time: string; end_time: string };
+
+// Naps and quiet times belong to the person and show on every trip they're on
+export function NapsEditor({ person, canEdit }: { person: HMember; canEdit: boolean }) {
+  const [blocks, setBlocks] = useState<PBlock[]>([]);
+  const [title, setTitle] = useState("Nap");
+  const [start, setStart] = useState("13:00");
+  const [end, setEnd] = useState("15:00");
+  const [adding, setAdding] = useState(false);
+  const load = useCallback(async () => {
+    const { data } = await sb().from("person_blocks").select("id, title, start_time, end_time").eq("person_id", person.id).order("start_time");
+    setBlocks((data ?? []) as PBlock[]);
+  }, [person.id]);
+  useEffect(() => { load(); }, [load]);
+
+  async function add() {
+    const { data: u } = await sb().auth.getUser();
+    const { error } = await sb().from("person_blocks").insert({ person_id: person.id, title: title.trim() || "Quiet time", start_time: start, end_time: end, created_by: u.user?.id });
+    if (error) { alert(friendly(error)); return; }
+    setAdding(false); setTitle("Nap"); load();
+  }
+  async function remove(id: string) { await sb().from("person_blocks").delete().eq("id", id); load(); }
+
+  if (!canEdit && blocks.length === 0) return null;
+  return (
+    <div className="card">
+      <div className="h-card">Naps and quiet time</div>
+      {blocks.length === 0 && !adding && <div className="sub">None yet. These show on the calendar every day of every trip, so plans work around them.</div>}
+      {blocks.map((b) => (
+        <div key={b.id} className="row" style={{ background: "var(--butter)", borderRadius: 14, padding: "8px 8px 8px 12px", gap: 8 }}>
+          <IconRepeat size={17} color="#6A5100" width={2} />
+          <div className="grow"><div className="strong">{b.title}</div><div className="small" style={{ color: "var(--butter-ink)", fontWeight: 600 }}>{fmtTime(b.start_time)} to {fmtTime(b.end_time)} · every day</div></div>
+          {canEdit && <button className="cal-nav" style={{ background: "transparent" }} aria-label={`Remove ${b.title}`} onClick={() => remove(b.id)}><IconTrash size={17} color="#6A5100" /></button>}
+        </div>
+      ))}
+      {canEdit && (adding ? (
+        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <Field label="What is it"><ClearableInput label="Name" value={title} onChange={setTitle} placeholder="Nap" /></Field>
+          <div className="grid2">
+            <Field label="From"><input className="input" type="time" value={start} onChange={(e) => setStart(e.target.value)} /></Field>
+            <Field label="To"><input className="input" type="time" value={end} onChange={(e) => setEnd(e.target.value)} /></Field>
+          </div>
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn sm" onClick={add}>Add</button>
+            <button className="btn sm ghost" onClick={() => setAdding(false)}>Cancel</button>
+          </div>
+        </div>
+      ) : <button className="btn dashed" onClick={() => setAdding(true)}><IconPlus size={18} />Add a nap or quiet time</button>)}
     </div>
   );
 }

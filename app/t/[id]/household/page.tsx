@@ -7,7 +7,8 @@ import { useTripCtx } from "@/lib/tripctx.tsx";
 import { fmtTs, joinTs, tsDate, tsTime } from "@/lib/dates.ts";
 import { groupKey, type Member, type Person } from "@/lib/trip.ts";
 import { HouseholdCard } from "@/components/household.tsx";
-import { Avatar, Sheet, TopBar, useToast } from "@/components/ui.tsx";
+import Link from "next/link";
+import { Avatar, IconChevron, Sheet, TabBar, TopBar, useToast } from "@/components/ui.tsx";
 
 export default function HouseholdPage() {
   const { data, reload } = useTripCtx();
@@ -42,6 +43,15 @@ export default function HouseholdPage() {
   const groupArrive = joinTs(arriveD, arriveT), groupLeave = joinTs(leaveD, leaveT);
   const exceptions = onTrip.filter((m) => (m.arrive_at && m.arrive_at !== group?.arrive_at) || (m.leave_at && m.leave_at !== group?.leave_at));
 
+  // Times save as they change. People on their own schedule keep theirs.
+  async function saveTimes(ad: string, at: string, ld: string, lt: string) {
+    const arrive = joinTs(ad, at), leave = joinTs(ld, lt);
+    if (!arrive || !leave || leave < arrive) return;
+    await Promise.all(onTrip.filter((m) => !exceptions.includes(m)).map((m) =>
+      sb().from("trip_people").update({ arrive_at: arrive, leave_at: leave }).eq("trip_id", trip.id).eq("person_id", m.id)));
+    await reload();
+  }
+
   async function bringAlong(p: Person) {
     const { error } = await sb().rpc("invite_to_trip", { p_trip: trip.id, p_person_ids: [p.id], p_new: [] });
     if (error) toast(friendly(error)); else { await reload(); toast(`${p.name} is on the trip`); }
@@ -63,12 +73,18 @@ export default function HouseholdPage() {
 
   return (
     <main className="page">
-      <TopBar back={welcome ? undefined : `/t/${trip.id}/people`}
-        title={welcome ? `Welcome, ${data.me?.name}` : "Your household"} sub={welcome ? `${trip.name} · last step` : trip.name} />
+      <TopBar title={welcome ? `Welcome, ${data.me?.name}` : "Your household"} sub={welcome ? `${trip.name} · last step` : "The same on every trip"} />
       <div className="stack" style={{ paddingTop: 4 }}>
         {welcome && <div className="banner">Add your family to your household. Anyone already invited to this trip is under "From your trips".</div>}
         {householdId && <HouseholdCard householdId={householdId} refDate={trip.start_date} onChanged={reload}
           weightOverrides={new Map(onTrip.map((m) => [m.id, m.weight_override]))} />}
+
+        <Link href="/me" className="card soft" style={{ textDecoration: "none", color: "var(--ink)", minHeight: 52 }}>
+          <div className="grow"><div className="strong">Account and payments</div><div className="sub">Venmo, Cash App, password, sign out</div></div>
+          <IconChevron color="#5C675E" />
+        </Link>
+
+        <div className="trip-divider"><span>On {trip.name}</span></div>
 
         {offTrip.length > 0 && (
           <div className="card">
@@ -85,16 +101,17 @@ export default function HouseholdPage() {
 
         <div className="card">
           <div className="h-card">When are you there?</div>
+          <div className="sub">Saves as you change it.</div>
           <div className="grid2">
             <div className="field">
               <span className="label">Arrive</span>
-              <input className="input" type="date" aria-label="Arrive date" value={arriveD} min={trip.start_date} max={trip.end_date} onChange={(e) => setArriveD(e.target.value)} />
-              <input className="input" type="time" aria-label="Arrive time" value={arriveT} onChange={(e) => setArriveT(e.target.value)} />
+              <input className="input" type="date" aria-label="Arrive date" value={arriveD} min={trip.start_date} max={trip.end_date} onChange={(e) => { setArriveD(e.target.value); saveTimes(e.target.value, arriveT, leaveD, leaveT); }} />
+              <input className="input" type="time" aria-label="Arrive time" value={arriveT} onChange={(e) => { setArriveT(e.target.value); saveTimes(arriveD, e.target.value, leaveD, leaveT); }} />
             </div>
             <div className="field">
               <span className="label">Leave</span>
-              <input className="input" type="date" aria-label="Leave date" value={leaveD} min={arriveD} max={trip.end_date} onChange={(e) => setLeaveD(e.target.value)} />
-              <input className="input" type="time" aria-label="Leave time" value={leaveT} onChange={(e) => setLeaveT(e.target.value)} />
+              <input className="input" type="date" aria-label="Leave date" value={leaveD} min={arriveD} max={trip.end_date} onChange={(e) => { setLeaveD(e.target.value); saveTimes(arriveD, arriveT, e.target.value, leaveT); }} />
+              <input className="input" type="time" aria-label="Leave time" value={leaveT} onChange={(e) => { setLeaveT(e.target.value); saveTimes(arriveD, arriveT, leaveD, e.target.value); }} />
             </div>
           </div>
           {exceptions.map((m) => (
@@ -113,7 +130,8 @@ export default function HouseholdPage() {
         </div>
         <div className="sub center">Tap a person to add food notes. They show on every meal they eat, and only people on this trip can see them.</div>
       </div>
-      <div className="dock"><button className="btn" onClick={finish} disabled={busy}>{busy ? "Saving…" : "Looks good"}</button></div>
+      {welcome ? <div className="dock"><button className="btn" onClick={finish} disabled={busy}>{busy ? "Saving…" : "Looks good"}</button></div>
+        : <TabBar tripId={trip.id} active="household" />}
       <ExceptionSheet person={exception} onClose={() => setException(null)} defaults={{ arrive: groupArrive, leave: groupLeave }}
         onSaved={async () => { setException(null); await reload(); }} />
       {toastNode}
