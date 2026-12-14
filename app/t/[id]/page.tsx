@@ -9,7 +9,9 @@ import { agendaForDay, type AgendaItem } from "@/lib/agenda.ts";
 import { setupSteps } from "@/lib/setup.ts";
 import { dayShort, fmtTime, fullDay, localToday, monthDay, tripDays } from "@/lib/dates.ts";
 import { pc } from "@/lib/colors.ts";
-import { Avatar, AvatarStack, IconRepeat, IconSettings, Seg, TabBar, TopBar } from "@/components/ui.tsx";
+import { Avatar, AvatarStack, IconChevron, IconPlus, IconRepeat, IconSettings, Seg, TabBar, TopBar } from "@/components/ui.tsx";
+import { VoteButton } from "@/components/social.tsx";
+import { fmtDuration, todosFor } from "@/lib/ideas.ts";
 
 export default function TodayPage() {
   const { data } = useTripCtx();
@@ -37,7 +39,11 @@ export default function TodayPage() {
         sub={fullDay(day)}
         right={
           <div className="row" style={{ gap: 4 }}>
-            <Link href={`/t/${trip.id}/people`} aria-label="People on this trip"><AvatarStack people={data.members} ring="var(--oat)" /></Link>
+            <Link href={`/t/${trip.id}/ideas/new?when=time&day=${day}&from=today`} aria-label="Propose something for this day"
+              style={{ width: 40, height: 40, borderRadius: 20, background: "var(--sage)", display: "flex", alignItems: "center", justifyContent: "center", marginRight: 4 }}>
+              <IconPlus size={20} color="#fff" width={2.4} />
+            </Link>
+            <Link href={`/t/${trip.id}/people`} aria-label="People on this trip"><AvatarStack people={data.members} ring="var(--oat)" max={2} /></Link>
             <Link href={`/t/${trip.id}/settings`} aria-label="Trip settings" className="back" style={{ width: 40, height: 44, display: "flex", alignItems: "center", justifyContent: "center" }}>
               <IconSettings size={20} color="#5C675E" />
             </Link>
@@ -51,6 +57,7 @@ export default function TodayPage() {
         )}
 
         {data.me?.status === "invited" && <InviteBanner />}
+        <Todos data={data} />
 
         {openSteps.length > 0 && (
           <Link href={`/t/${trip.id}/setup`} className="banner" style={{ textDecoration: "none" }}>
@@ -123,6 +130,19 @@ function TimelineRow({ item, data, day }: { item: AgendaItem; data: TripData; da
             <div className="h-item">{slot.name}</div>
             <div className="sub" style={{ fontWeight: 600 }}>Nobody has claimed this yet</div>
           </Link>
+          {data.mealProposals.filter((p) => p.status === "proposed" && p.day === day && p.meal_type === slot.type).map((p) => {
+            const idea = data.ideas.find((i) => i.id === p.idea_id);
+            const by = p.suggested_by ? data.byId.get(p.suggested_by) : null;
+            return (
+              <Link key={p.id} href={`/t/${tripId}/ideas/${p.idea_id}`} className="row" style={{ textDecoration: "none", color: "var(--ink)", background: "var(--oat)", borderRadius: 14, padding: "6px 6px 6px 10px", border: `1.5px dashed ${pc(by?.color ?? "blue").ring}` }}>
+                <div className="grow">
+                  <div className="strong" style={{ fontSize: 14 }}>{idea?.title ?? "Restaurant"}</div>
+                  <div className="small" style={{ color: "var(--muted)", fontWeight: 600 }}>Eat out · {by ? `${by.name}'s pick` : "proposed"}</div>
+                </div>
+                <VoteButton type="meal" id={p.id} label={idea?.title ?? "this restaurant"} compact />
+              </Link>
+            );
+          })}
           <div className="row" style={{ gap: 6 }}>
             <Link className="btn sm" href={`${href}?mode=cook`}>I'll cook</Link>
             <Link className="btn sm soft" href={`${href}?mode=order`}>I'll order</Link>
@@ -159,28 +179,29 @@ function TimelineRow({ item, data, day }: { item: AgendaItem; data: TripData; da
     const going = e.attendee_ids?.length ?? data.members.length;
     if (e.status === "proposed") {
       body = (
-        <div className="slot proposed" style={{ borderColor: c.ring }}>
+        <Link href={`/t/${tripId}/event/${e.id}`} className="slot proposed" style={{ borderColor: c.ring }}>
           <div className="row">
             {owner && <Avatar name={owner.name} color={owner.color} size={32} />}
             <div className="grow">
               <div className="h-item">{e.title}</div>
-              <div style={{ fontSize: 13, color: c.ink, fontWeight: 600 }}>{owner ? `${owner.name} suggests` : "Suggested"}{e.duration_minutes ? ` · ${Math.round(e.duration_minutes / 60 * 10) / 10} hours` : ""}</div>
+              <div style={{ fontSize: 13, color: c.ink, fontWeight: 600 }}>{owner ? `${owner.id === data.myPersonId ? "You suggest" : `${owner.name} suggests`}` : "Suggested"}{e.duration_minutes ? ` · ${fmtDuration(e.duration_minutes)}` : ""} · proposed</div>
             </div>
+            <VoteButton type="event" id={e.id} label={e.title} compact />
           </div>
-        </div>
+        </Link>
       );
     } else {
       body = (
-        <div className="slot" style={{ background: c.bg }}>
+        <Link href={`/t/${tripId}/event/${e.id}`} className="slot" style={{ background: c.bg }}>
           <div className="row">
-            {owner && <Avatar name={owner.name} color={owner.color} size={32} ring={c.bg} />}
+            {owner ? <Avatar name={owner.name} color={owner.color} size={32} ring={c.bg} /> : <span style={{ width: 32, height: 32, flex: "none", borderRadius: 16, border: "2px dashed var(--dash)" }} />}
             <div className="grow">
               <div className="h-item">{e.title}</div>
-              <div style={{ fontSize: 13, color: c.ink, fontWeight: 600 }}>{owner ? `${owner.name} owns` : "No owner yet"} · {going} going</div>
+              <div style={{ fontSize: 13, color: c.ink, fontWeight: 600 }}>{owner ? `${owner.id === data.myPersonId ? "You own it" : `${owner.name} owns`}` : "No owner yet"} · {going} going</div>
             </div>
             {e.needs_tickets && e.ticket_status !== "bought" && <span className="chip warn">Tickets to buy</span>}
           </div>
-        </div>
+        </Link>
       );
     }
   } else {
@@ -228,6 +249,24 @@ function InviteBanner() {
         <button className="btn sm" onClick={() => respond(true)} disabled={busy}>Join the trip</button>
         <button className="btn sm ghost" onClick={() => respond(false)} disabled={busy}>Can't make it</button>
       </div>
+    </div>
+  );
+}
+
+// Owner reminders and unowned events, until push notifications arrive
+function Todos({ data }: { data: TripData }) {
+  const todos = todosFor(data, localToday());
+  if (!todos.length) return null;
+  return (
+    <div className="card" style={{ background: "var(--apricot-soft)", boxShadow: "none", gap: 4, paddingBottom: 6 }}>
+      <div className="strong" style={{ color: "var(--apricot-ink)" }}>Your to-dos</div>
+      {todos.map((t) => (
+        <Link key={t.key} href={t.href} className="row" style={{ minHeight: 44, textDecoration: "none", color: "var(--apricot-ink)" }}>
+          <span className="dot" style={{ background: t.urgent ? "#E4614A" : "#F0913A" }} />
+          <div className="grow"><div className="strong" style={{ fontSize: 14 }}>{t.text}</div><div className="small">{t.sub}</div></div>
+          <IconChevron size={18} color="#7A3F08" />
+        </Link>
+      ))}
     </div>
   );
 }

@@ -88,3 +88,32 @@ test("a step ticked off by hand counts as done", async () => {
   assert.equal(steps.find((s) => s.key === "invite")!.auto, false);
   assert.equal(steps.find((s) => s.key === "household")!.done, false);
 });
+
+test("votes count and who voted", async () => {
+  const { voteCount, iVoted, dollars, toCents } = await import("../lib/ideas.ts");
+  const votes = [
+    { target_type: "idea", target_id: "i1", voter_id: "a", value: 1 },
+    { target_type: "idea", target_id: "i1", voter_id: "b", value: 1 },
+    { target_type: "event", target_id: "i1", voter_id: "c", value: 1 },
+  ] as const;
+  assert.equal(voteCount([...votes], "idea", "i1"), 2);
+  assert.equal(iVoted([...votes], "idea", "i1", "b"), true);
+  assert.equal(iVoted([...votes], "idea", "i1", "c"), false);
+  assert.equal(dollars(4500), "$45"); assert.equal(dollars(1250), "$12.50");
+  assert.equal(toCents("$32.5"), 3250); assert.equal(toCents(""), null);
+});
+
+test("owners see ticket reminders; organizers see unowned events", async () => {
+  const { todosFor } = await import("../lib/ideas.ts");
+  const ev = (p: object) => ({ id: "e", trip_id: "t", title: "Aquarium", status: "confirmed", owner_person_id: "me", day: "2026-07-17",
+    needs_tickets: true, ticket_status: "to_buy", purchase_deadline: "2026-07-15", attendee_ids: null, ...p });
+  const base = { trip: { id: "t" }, myPersonId: "me", isOrganizer: false };
+  let t = todosFor({ ...base, events: [ev({})] } as never, "2026-07-13");
+  assert.equal(t.length, 1); assert.equal(t[0].urgent, true); assert.match(t[0].sub, /2 days/);
+  t = todosFor({ ...base, events: [ev({ ticket_status: "bought" })] } as never, "2026-07-13");
+  assert.equal(t.length, 0);
+  t = todosFor({ ...base, isOrganizer: true, events: [ev({ owner_person_id: null, needs_tickets: false })] } as never, "2026-07-15");
+  assert.equal(t.length, 1); assert.match(t[0].text, /no owner/);
+  t = todosFor({ ...base, isOrganizer: true, events: [ev({ owner_person_id: null, needs_tickets: false })] } as never, "2026-07-01");
+  assert.equal(t.length, 0);
+});

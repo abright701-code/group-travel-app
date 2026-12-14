@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { sb, friendly } from "@/lib/supabase.ts";
@@ -8,6 +9,7 @@ import { MEAL_TYPES, slotsForDay, type MealRow, type MealType } from "@/lib/meal
 import { dayLong, fmtTime, monthDay, tsTime } from "@/lib/dates.ts";
 import { pc } from "@/lib/colors.ts";
 import { Avatar, Field, FoodNoteChip, IconLink, IconX, IconPlus, IconTrash, Seg, Sheet, Spinner, TopBar, useToast } from "@/components/ui.tsx";
+import { VoteButton } from "@/components/social.tsx";
 
 type Mode = "cook" | "order" | "eat_out";
 type Ing = { id?: string; name: string; amount: string; unit: string };
@@ -158,6 +160,31 @@ export default function MealPage() {
               {isOwner ? "You've got this one" : `${owner!.name} has this one`}
             </div>
             {(isOwner || data.isOrganizer) && <button className="btn xs ghost" onClick={unclaim} disabled={busy}>Give it up</button>}
+          </div>
+        )}
+
+        {!claimed && data.mealProposals.some((p) => p.status === "proposed" && p.day === day && p.meal_type === type) && (
+          <div className="card">
+            <div className="h-item">Proposed for this meal</div>
+            {data.mealProposals.filter((p) => p.status === "proposed" && p.day === day && p.meal_type === type).map((p) => {
+              const idea = data.ideas.find((i) => i.id === p.idea_id);
+              const by = p.suggested_by ? data.byId.get(p.suggested_by) : null;
+              return (
+                <div key={p.id} className="row" style={{ minHeight: 48 }}>
+                  {by && <Avatar name={by.name} color={by.color} size={30} />}
+                  <Link href={`/t/${trip.id}/ideas/${p.idea_id}`} className="grow" style={{ color: "var(--ink)", textDecoration: "none" }}>
+                    <div className="strong">{idea?.title ?? "Restaurant"}</div>
+                    <div className="sub">Eat out{by ? ` · ${by.name} would own it` : ""}</div>
+                  </Link>
+                  <VoteButton type="meal" id={p.id} label={idea?.title ?? "this restaurant"} compact />
+                  {data.isOrganizer && <button className="btn xs" onClick={async () => {
+                    const { error } = await sb().rpc("lock_meal_proposal", { p_proposal: p.id });
+                    if (error) toast(friendly(error)); else { await reload(); toast("Locked in"); }
+                  }}>Lock in</button>}
+                </div>
+              );
+            })}
+            <div className="sub">Or claim it yourself below.</div>
           </div>
         )}
 
