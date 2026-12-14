@@ -64,6 +64,8 @@ export function IdeaForm({ idea, preset }: { idea?: Idea; preset?: { kind?: "act
   const [day, setDay] = useState(preset?.day ?? "");
   const [time, setTime] = useState(preset?.time ?? "");
   const [mealSlot, setMealSlot] = useState<string>(preset?.meal ?? "dinner");
+  const [lockNow, setLockNow] = useState(false);
+  const locking = lockNow && data.isOrganizer && when === "specific" && !editing;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -97,7 +99,7 @@ export function IdeaForm({ idea, preset }: { idea?: Idea; preset?: { kind?: "act
       if (kind === "activity" && when === "specific") {
         // A proposed event goes straight on the calendar, separate from the wishlist
         const { data: ev, error } = await s.from("events").insert({
-          trip_id: data.trip.id, title: fields.title, status: "proposed", owner_person_id: data.myPersonId, suggested_by: data.myPersonId,
+          trip_id: data.trip.id, title: fields.title, status: locking ? "confirmed" : "proposed", owner_person_id: data.myPersonId, suggested_by: data.myPersonId,
           day, start_time: time || null, duration_minutes: fields.duration_minutes, location: fields.location, link: fields.link,
           notes: fields.notes, cost_per_person_cents: fields.cost_per_person_cents, needs_tickets: fields.needs_tickets,
           ticket_status: fields.needs_tickets ? "to_buy" : null,
@@ -112,8 +114,15 @@ export function IdeaForm({ idea, preset }: { idea?: Idea; preset?: { kind?: "act
       }).select("id").single();
       if (error) throw error;
       if (kind === "meal" && when === "specific") {
-        const { error: e2 } = await s.from("meal_proposals").insert({ trip_id: data.trip.id, idea_id: created.id, day, meal_type: mealSlot, suggested_by: data.myPersonId });
+        const { data: prop, error: e2 } = await s.from("meal_proposals").insert({ trip_id: data.trip.id, idea_id: created.id, day, meal_type: mealSlot, suggested_by: data.myPersonId }).select("id").single();
         if (e2) throw e2;
+        if (locking) {
+          const { error: e3 } = await s.rpc("lock_meal_proposal", { p_proposal: prop.id });
+          if (e3) { await reload(); router.replace(`/t/${data.trip.id}/ideas/${created.id}`); alert(`Saved as a proposal instead: ${friendly(e3)}`); return; }
+          await reload();
+          router.replace(`/t/${data.trip.id}?day=${day}`);
+          return;
+        }
       }
       await reload();
       router.replace(when === "specific" ? `/t/${data.trip.id}/ideas/${created.id}` : `/t/${data.trip.id}/ideas`);
@@ -126,7 +135,7 @@ export function IdeaForm({ idea, preset }: { idea?: Idea; preset?: { kind?: "act
     <div className="stack" style={{ gap: 11 }}>
       {!editing && <Seg value={kind} onChange={setKind} options={[{ value: "activity", label: "Activity" }, { value: "meal", label: "Meal out" }]} />}
       <div className="card">
-        <Field label={kind === "meal" ? "Restaurant" : "What's the idea?"}>
+        <Field label={kind === "meal" ? "Restaurant" : "What is it?"}>
           <ClearableInput label="Name" value={title} onChange={setTitle} placeholder={kind === "meal" ? "Smokehouse BBQ" : "Sunset boat ride"} />
         </Field>
         <Field label={kind === "meal" ? "Link (website or map)" : "Link (optional)"}>
@@ -157,7 +166,7 @@ export function IdeaForm({ idea, preset }: { idea?: Idea; preset?: { kind?: "act
         <Field label="Notes (optional)"><textarea className="input" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={kind === "meal" ? "Kid-friendly, outdoor seating" : "Saturday mornings only"} /></Field>
       </div>
 
-      {kind === "meal" && (editing || when === "any") && (
+      {kind === "meal" && editing && (
         <div className="card">
           <div className="label">Meals it could cover</div>
           <div className="wrap">
@@ -179,10 +188,28 @@ export function IdeaForm({ idea, preset }: { idea?: Idea; preset?: { kind?: "act
         <>
           <div className="label" style={{ marginTop: 2 }}>When would this work?</div>
           <Choice on={when === "any"} onPick={() => setWhen("any")}
-            title={kind === "meal" ? "Any of those meals" : "Any time"} sub="Goes on the wishlist for the group to vote on." />
+            title="Anytime this trip" sub="Goes on the wishlist for the group to vote on.">
+            {kind === "meal" && (
+              <>
+                <div className="label">Which meals could it cover?</div>
+                <div className="wrap">
+                {MEAL_TYPES.map((t) => {
+                  const on = mealTypes.includes(t);
+                  return (
+                    <button key={t} type="button" aria-pressed={on} onClick={() => setMealTypes(on ? mealTypes.filter((x) => x !== t) : [...mealTypes, t])}
+                      className="row" style={{ height: 40, padding: "0 14px", border: 0, borderRadius: 20, gap: 5, fontWeight: 600, fontSize: 14,
+                        background: on ? "var(--leaf)" : "var(--card)", color: on ? "var(--sage-ink)" : "var(--ink)", boxShadow: on ? "inset 0 0 0 2px var(--sage)" : "inset 0 0 0 1.5px var(--line)" }}>
+                      {on && <IconCheck size={15} color="#2F5A2A" width={2.6} />}{MEAL_NAMES[t]}
+                    </button>
+                  );
+                })}
+                </div>
+              </>
+            )}
+          </Choice>
           <Choice on={when === "specific"} onPick={() => setWhen("specific")}
             title={kind === "meal" ? "A specific meal" : "A specific time"}
-            sub={kind === "meal" ? "Shows in that meal slot as a proposal for people to vote on." : "Shows on the calendar as a proposal for people to vote on."}>
+            sub={locking ? "Goes straight on the calendar, locked in." : kind === "meal" ? "Shows in that meal slot as a proposal for people to vote on." : "Shows on the calendar as a proposal for people to vote on."}>
             <DayPicker value={day} onChange={setDay} />
             {day && kind === "activity" && <Field label="Start time (optional)"><ClearableInput type="time" label="Start time" value={time} onChange={setTime} /></Field>}
             {day && kind === "meal" && (
@@ -198,10 +225,19 @@ export function IdeaForm({ idea, preset }: { idea?: Idea; preset?: { kind?: "act
         </>
       )}
 
+      {!editing && when === "specific" && data.isOrganizer && (
+        <div className="card flat" style={{ flexDirection: "row", alignItems: "center", gap: 12, borderRadius: 18 }}>
+          <div className="grow">
+            <div className="strong">Lock it in now</div>
+            <div className="sub">You're an organizer, so you can skip the vote for things that are already set, like a concert.</div>
+          </div>
+          <Switch on={lockNow} onChange={setLockNow} label="Lock it in now" />
+        </div>
+      )}
       {error && <div className="err">{error}</div>}
       <div className="dock">
         <button className="btn" onClick={save} disabled={busy}>
-          {busy ? "Saving…" : editing ? "Save changes" : when === "any" ? "Add to wishlist" : "Propose it"}
+          {busy ? "Saving…" : editing ? "Save changes" : when === "any" ? "Add to wishlist" : locking ? "Lock it in" : "Propose it"}
         </button>
       </div>
     </div>

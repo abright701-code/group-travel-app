@@ -19,3 +19,12 @@ export const COLOR_NAMES = Object.keys(PERSON_COLORS);
 export function pc(name?: string | null): PersonColor {
   return PERSON_COLORS[name ?? ""] ?? PERSON_COLORS.sage;
 }
+
+// Calendar items are colored by what they are; the owner's avatar keeps the person's color
+export type ItemType = "event" | "meal" | "meal_out" | "hold";
+export const TYPE_COLORS: Record<ItemType, PersonColor & { label: string }> = {
+  event: { bg: "#E1E8F6", ring: "#5B7FCB", ink: "#2C4479", label: "Event" },
+  meal: { bg: "#E2EDD9", ring: "#74B356", ink: "#2F5A2A", label: "Meal" },
+  meal_out: { bg: "#F9E0E8", ring: "#D9577E", ink: "#852343", label: "Eating out" },
+  hold: { bg: "#FAEFC9", ring: "#E8B92E", ink: "#6A5100", label: "Nap or quiet time" },
+};

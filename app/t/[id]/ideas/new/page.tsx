@@ -11,7 +11,7 @@ export default function NewIdeaPage() {
   return (
     <main className="page">
       <TopBar back={q.get("from") === "today" ? `/t/${data.trip.id}${q.get("day") ? `?day=${q.get("day")}` : ""}` : `/t/${data.trip.id}/ideas`}
-        title={when ? "Propose something" : "New idea"} sub={`${data.trip.name} · ${when ? "for a specific day" : "wishlist"}`} />
+        title="Add event or idea" sub={data.trip.name} />
       <IdeaForm preset={{ when, day: q.get("day") ?? undefined, time: q.get("time") ?? undefined, meal: q.get("meal") ?? undefined }} />
     </main>
   );

@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useRequireAuth } from "@/lib/auth.tsx";
 import { dateRange, dayLong, fmtTime, localToday, tripDays } from "@/lib/dates.ts";
 import { agendaForDay } from "@/lib/agenda.ts";
-import { pc } from "@/lib/colors.ts";
+import { TYPE_COLORS } from "@/lib/colors.ts";
 import type { Block, EventRow, Person, Trip } from "@/lib/trip.ts";
 import type { MealRow } from "@/lib/meals.ts";
 import { Avatar, AvatarStack, Brand, IconChevron, IconPlus, Spinner } from "@/components/ui.tsx";
@@ -74,14 +74,14 @@ export default function Home() {
             const text = owner
               ? (mine ? `You're on ${it.slot.row?.title || it.slot.name.toLowerCase()}` : `${it.slot.row?.title || it.slot.name} · ${owner.name}`)
               : `${it.slot.name} · nobody yet`;
-            return { time: it.time, text, color: owner ? pc(owner.color).ring : "#A8AEA4" };
+            return { time: it.time, text, color: owner ? TYPE_COLORS[it.slot.row?.mode === "eat_out" ? "meal_out" : "meal"].ring : "#A8AEA4" };
           }
           if (it.kind === "event") {
             const owner = it.event.owner_person_id ? names.get(it.event.owner_person_id) : null;
             const extra = it.event.needs_tickets && it.event.ticket_status !== "bought" ? " · tickets to buy" : "";
-            return { time: it.time, text: `${it.event.title}${extra}`, color: owner ? pc(owner.color).ring : "#5B7FCB" };
+            return { time: it.time, text: `${it.event.title}${extra}`, color: TYPE_COLORS.event.ring };
           }
-          return { time: it.time, text: `${it.block.title} · ${it.block.person_ids.map((id) => names.get(id)?.name).filter(Boolean).join(", ")}`, color: "#E8B92E" };
+          return { time: it.time, text: `${it.block.title} · ${it.block.person_ids.map((id) => names.get(id)?.name).filter(Boolean).join(", ")}`, color: TYPE_COLORS.hold.ring };
         });
         setNow({ trip: active, lines });
       }

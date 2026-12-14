@@ -219,3 +219,14 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
 /* Separates things that are yours everywhere from things on this trip */
 .trip-divider { display: flex; align-items: center; gap: 10px; margin: 6px 0 0; color: var(--muted); font-size: 13px; font-weight: 700; }
 .trip-divider::before, .trip-divider::after { content: ""; flex: 1; height: 1.5px; background: var(--line); }
+
+/* Type marker under each time on Today */
+.tl .time { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.type-tag { width: 26px; height: 26px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; }
+
+/* Add button floating above the tab bar, centered */
+.add-float { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(92px + var(--safe-bottom)); z-index: 7;
+  height: 52px; min-width: 150px; padding: 0 28px; border-radius: 26px; background: var(--sage); color: #FFF; text-decoration: none;
+  display: flex; align-items: center; justify-content: center; gap: 8px; font-weight: 700; font-size: 16px;
+  box-shadow: 0 10px 24px rgba(78, 125, 72, 0.28); }
+.page.has-add { padding-bottom: calc(170px + var(--safe-bottom)); }

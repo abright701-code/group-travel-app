@@ -8,8 +8,8 @@ import { presentAt, type Member, type TripData } from "@/lib/trip.ts";
 import { agendaForDay, type AgendaItem } from "@/lib/agenda.ts";
 import { setupSteps } from "@/lib/setup.ts";
 import { dayShort, fmtTime, fullDay, localToday, monthDay, tripDays } from "@/lib/dates.ts";
-import { pc } from "@/lib/colors.ts";
-import { Avatar, AvatarStack, IconChevron, IconPlus, IconRepeat, IconSettings, Seg, TabBar, TopBar } from "@/components/ui.tsx";
+import { pc, TYPE_COLORS } from "@/lib/colors.ts";
+import { Avatar, AvatarStack, IconCalendar, IconChevron, IconMeal, IconPlus, IconRepeat, IconSettings, Seg, TabBar, TopBar } from "@/components/ui.tsx";
 import { VoteButton } from "@/components/social.tsx";
 import { fmtDuration, todosFor } from "@/lib/ideas.ts";
 
@@ -32,18 +32,14 @@ export default function TodayPage() {
   const pick = (d: string) => { setDay(d); router.replace(`/t/${trip.id}?day=${d}`, { scroll: false }); };
 
   return (
-    <main className="page">
+    <main className="page has-add">
       <TopBar
         back="/"
         title={trip.name}
         sub={fullDay(day)}
         right={
           <div className="row" style={{ gap: 4 }}>
-            <Link href={`/t/${trip.id}/ideas/new?when=time&day=${day}&from=today`} aria-label="Propose something for this day"
-              style={{ width: 40, height: 40, borderRadius: 20, background: "var(--sage)", display: "flex", alignItems: "center", justifyContent: "center", marginRight: 4 }}>
-              <IconPlus size={20} color="#fff" width={2.4} />
-            </Link>
-            <Link href={`/t/${trip.id}/people`} aria-label="People on this trip"><AvatarStack people={data.members} ring="var(--oat)" max={2} /></Link>
+            <Link href={`/t/${trip.id}/people`} aria-label="People on this trip"><AvatarStack people={data.members} ring="var(--oat)" /></Link>
             <Link href={`/t/${trip.id}/settings`} aria-label="Trip settings" className="back" style={{ width: 40, height: 44, display: "flex", alignItems: "center", justifyContent: "center" }}>
               <IconSettings size={20} color="#5C675E" />
             </Link>
@@ -75,6 +71,9 @@ export default function TodayPage() {
         )}
         {items.map((it, i) => <TimelineRow key={i} item={it} data={data} day={day} />)}
       </div>
+      <Link href={`/t/${trip.id}/ideas/new?when=time&day=${day}&from=today`} className="add-float" aria-label="Add an event or idea">
+        <IconPlus size={20} color="#fff" width={2.4} />Add
+      </Link>
       <TabBar tripId={trip.id} active="today" />
     </main>
   );
@@ -134,7 +133,7 @@ function TimelineRow({ item, data, day }: { item: AgendaItem; data: TripData; da
             const idea = data.ideas.find((i) => i.id === p.idea_id);
             const by = p.suggested_by ? data.byId.get(p.suggested_by) : null;
             return (
-              <Link key={p.id} href={`/t/${tripId}/ideas/${p.idea_id}`} className="row" style={{ textDecoration: "none", color: "var(--ink)", background: "var(--oat)", borderRadius: 14, padding: "6px 6px 6px 10px", border: `1.5px dashed ${pc(by?.color ?? "blue").ring}` }}>
+              <Link key={p.id} href={`/t/${tripId}/ideas/${p.idea_id}`} className="row" style={{ textDecoration: "none", color: "var(--ink)", background: "var(--oat)", borderRadius: 14, padding: "6px 6px 6px 10px", border: `1.5px dashed ${TYPE_COLORS.meal_out.ring}` }}>
                 <div className="grow">
                   <div className="strong" style={{ fontSize: 14 }}>{idea?.title ?? "Restaurant"}</div>
                   <div className="small" style={{ color: "var(--muted)", fontWeight: 600 }}>Eat out · {by ? `${by.name}'s pick` : "proposed"}</div>
@@ -150,7 +149,7 @@ function TimelineRow({ item, data, day }: { item: AgendaItem; data: TripData; da
         </div>
       );
     } else {
-      const c = pc(owner.color);
+      const c = TYPE_COLORS[row?.mode === "eat_out" ? "meal_out" : "meal"];
       const mine = owner.id === data.myPersonId;
       const cleanup = row?.cleanup_person_id ? data.byId.get(row.cleanup_person_id) : null;
       const eaters = row?.eater_ids ?? data.members.map((m) => m.id);
@@ -175,13 +174,13 @@ function TimelineRow({ item, data, day }: { item: AgendaItem; data: TripData; da
   } else if (item.kind === "event") {
     const e = item.event;
     const owner = e.owner_person_id ? data.byId.get(e.owner_person_id) : null;
-    const c = pc(owner?.color ?? "blue");
+    const c = TYPE_COLORS.event;
     const going = e.attendee_ids?.length ?? data.members.length;
     if (e.status === "proposed") {
       body = (
         <Link href={`/t/${tripId}/event/${e.id}`} className="slot proposed" style={{ borderColor: c.ring }}>
           <div className="row">
-            {owner && <Avatar name={owner.name} color={owner.color} size={32} />}
+            {owner && <Avatar name={owner.name} color={owner.color} size={32} ring="var(--card)" />}
             <div className="grow">
               <div className="h-item">{e.title}</div>
               <div style={{ fontSize: 13, color: c.ink, fontWeight: 600 }}>{owner ? `${owner.id === data.myPersonId ? "You suggest" : `${owner.name} suggests`}` : "Suggested"}{e.duration_minutes ? ` · ${fmtDuration(e.duration_minutes)}` : ""} · proposed</div>
@@ -209,20 +208,26 @@ function TimelineRow({ item, data, day }: { item: AgendaItem; data: TripData; da
     const people = b.person_ids.map((id) => data.byId.get(id)).filter(Boolean) as Member[];
     const first = people[0];
     body = (
-      <Link href={`/t/${tripId}/household`} className="slot" style={{ background: "var(--butter)", flexDirection: "row", alignItems: "center", gap: 10 }}>
-        {first && <Avatar name={first.name} color={first.color} size={32} ring="var(--butter)" />}
+      <Link href={`/t/${tripId}/household`} className="slot" style={{ background: TYPE_COLORS.hold.bg, flexDirection: "row", alignItems: "center", gap: 10 }}>
+        {first && <Avatar name={first.name} color={first.color} size={32} ring={TYPE_COLORS.hold.bg} />}
         <div className="grow">
           <div className="h-item">{b.title}, {fmtTime(b.start_time)} to {fmtTime(b.end_time)}</div>
-          <div style={{ fontSize: 13, color: "var(--butter-ink)", fontWeight: 600 }}>{people.map((p) => p.name).join(", ")} · every day</div>
+          <div style={{ fontSize: 13, color: TYPE_COLORS.hold.ink, fontWeight: 600 }}>{people.map((p) => p.name).join(", ")} · every day</div>
         </div>
         <IconRepeat size={18} color="#6A5100" width={2} />
       </Link>
     );
   }
 
+  const typeKey = item.kind === "block" ? "hold" : item.kind === "event" ? "event" : item.slot.row?.mode === "eat_out" ? "meal_out" : "meal";
+  const t = TYPE_COLORS[typeKey];
+  const TypeIcon = typeKey === "event" ? IconCalendar : typeKey === "hold" ? IconRepeat : IconMeal;
   return (
     <div className="tl">
-      <div className="time">{time}</div>
+      <div className="time">
+        {time}
+        <span className="type-tag" style={{ background: t.bg }} title={t.label} aria-label={t.label}><TypeIcon size={14} color={t.ink} width={2.2} /></span>
+      </div>
       <div style={{ flex: 1, minWidth: 0 }}>{body}</div>
     </div>
   );
