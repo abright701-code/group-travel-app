@@ -11,6 +11,7 @@ import { dayShort, fmtTime, fullDay, localToday, monthDay, tripDays } from "@/li
 import { pc, TYPE_COLORS } from "@/lib/colors.ts";
 import { Avatar, AvatarStack, IconCalendar, IconChevron, IconMeal, IconPlus, IconRepeat, IconSettings, Seg, TabBar, TopBar } from "@/components/ui.tsx";
 import { VoteButton } from "@/components/social.tsx";
+import { DayStrip } from "@/components/daystrip.tsx";
 import { fmtDuration, todosFor } from "@/lib/ideas.ts";
 
 export default function TodayPage() {
@@ -27,7 +28,6 @@ export default function TodayPage() {
   const items = agendaForDay(day, trip.meal_defaults, data.meals, data.events, data.blocks, data.members);
   // Point organizers at the first setup step that isn't done (by the app or ticked off by hand)
   const openSteps = data.isOrganizer ? setupSteps(data).filter((s) => !s.done) : [];
-  const useLong = days.length > 7;
 
   const pick = (d: string) => { setDay(d); router.replace(`/t/${trip.id}?day=${d}`, { scroll: false }); };
 
@@ -48,8 +48,7 @@ export default function TodayPage() {
       />
       <div className="stack s9">
         {days.length > 1 && (
-          <Seg className="days" value={day} onChange={pick}
-            options={days.map((d) => ({ value: d, label: useLong ? `${dayShort(d)} ${monthDay(d).split(" ")[1]}` : dayShort(d) }))} />
+          <DayStrip days={days} value={day} onChange={pick} />
         )}
 
         {data.me?.status === "invited" && <InviteBanner />}
