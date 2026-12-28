@@ -8,7 +8,7 @@ import { MEAL_NAMES, type MealType } from "@/lib/meals.ts";
 import { pc } from "@/lib/colors.ts";
 import type { Idea } from "@/lib/trip.ts";
 import { VoteButton } from "@/components/social.tsx";
-import { Avatar, IconPlus, Seg, TabBar, TopBar } from "@/components/ui.tsx";
+import { Avatar, IconChevron, IconPlus, Seg, TabBar, TopBar } from "@/components/ui.tsx";
 
 export default function IdeasPage() {
   const { data } = useTripCtx();
@@ -68,9 +68,17 @@ export default function IdeasPage() {
         )}
         {wishlist.map((i) => <IdeaRow key={i.id} idea={i} />)}
 
-        <div className="card flat" style={{ background: "var(--leaf)", flexDirection: "row", alignItems: "center", gap: 12, marginTop: 4, color: "var(--sage-ink)" }}>
-          <div className="grow"><div className="strong">Turn ideas into a plan</div><div className="small">Explore, for building a draft itinerary, comes in the next build round.</div></div>
-        </div>
+        {data.activeDraft ? (
+          <Link href={`/t/${trip.id}/draft/${data.activeDraft.id}`} className="card flat" style={{ background: "var(--leaf)", flexDirection: "row", alignItems: "center", gap: 12, marginTop: 4, color: "var(--sage-ink)" }}>
+            <div className="grow"><div className="strong">{data.activeDraft.author_id === data.myPersonId ? "Your" : `${data.byId.get(data.activeDraft.author_id ?? "")?.name ?? "A"}'s`} draft is out for votes</div><div className="small">Review it, vote and suggest changes.</div></div>
+            <IconChevron size={20} />
+          </Link>
+        ) : (
+          <Link href={`/t/${trip.id}/explore`} className="card flat" style={{ background: "var(--leaf)", flexDirection: "row", alignItems: "center", gap: 12, marginTop: 4, color: "var(--sage-ink)" }}>
+            <div className="grow"><div className="strong">Turn ideas into a plan</div><div className="small">Explore: place ideas on the days, see what overlaps, then send a draft for votes.</div></div>
+            <IconChevron size={20} />
+          </Link>
+        )}
       </div>
       <TabBar tripId={trip.id} active="ideas" />
     </main>

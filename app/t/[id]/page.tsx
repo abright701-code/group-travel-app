@@ -52,6 +52,12 @@ export default function TodayPage() {
         )}
 
         {data.me?.status === "invited" && <InviteBanner />}
+        {data.activeDraft && data.activeDraft.author_id !== data.myPersonId && (
+          <Link href={`/t/${data.trip.id}/draft/${data.activeDraft.id}`} className="banner" style={{ background: "var(--leaf)", color: "var(--sage-ink)", display: "flex", alignItems: "center", gap: 8, textDecoration: "none" }}>
+            <span className="grow"><b>{data.byId.get(data.activeDraft.author_id ?? "")?.name ?? "Someone"}'s draft</b> is out for votes. Take a look.</span>
+            <IconChevron size={18} />
+          </Link>
+        )}
         <Todos data={data} />
 
         {openSteps.length > 0 && (

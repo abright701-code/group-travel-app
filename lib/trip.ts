@@ -61,6 +61,7 @@ export type TripData = {
   votes: Vote[];
   mealProposals: MealProposal[];
   commentCounts: Map<string, number>;   // by target id
+  activeDraft: { id: string; author_id: string | null; sent_at: string | null; deadline: string | null } | null;  // the one draft out for votes
 };
 
 function mostCommon(values: (string | null)[]): string | null {
@@ -82,7 +83,7 @@ export function useTrip(tripId: string | undefined) {
   const load = useCallback(async () => {
     if (!tripId) return;
     const s = sb();
-    const [{ data: auth }, trip, tp, meals, events, ideas, votes, proposals, comments] = await Promise.all([
+    const [{ data: auth }, trip, tp, meals, events, ideas, votes, proposals, comments, sent] = await Promise.all([
       s.auth.getUser(),
       s.from("trips").select("*").eq("id", tripId).maybeSingle(),
       s.from("trip_people").select("*, people!trip_people_person_id_fkey(*)").eq("trip_id", tripId),
@@ -92,6 +93,7 @@ export function useTrip(tripId: string | undefined) {
       s.from("votes").select("target_type, target_id, voter_id, value").eq("trip_id", tripId),
       s.from("meal_proposals").select("*").eq("trip_id", tripId).neq("status", "dropped"),
       s.from("comments").select("target_id").eq("trip_id", tripId),
+      s.from("drafts").select("id, author_id, sent_at, deadline").eq("trip_id", tripId).eq("status", "sent").maybeSingle(),
     ]);
     const err = trip.error || tp.error || meals.error || events.error;
     if (err) { setError(err.message); setLoading(false); return; }
@@ -145,6 +147,7 @@ export function useTrip(tripId: string | undefined) {
       ideas: (ideas.data ?? []) as Idea[],
       votes: (votes.data ?? []) as Vote[],
       mealProposals: (proposals.data ?? []) as MealProposal[],
+      activeDraft: sent.data ?? null,
       commentCounts: (comments.data ?? []).reduce((m, c) => m.set(c.target_id, (m.get(c.target_id) ?? 0) + 1), new Map<string, number>()),
     });
     setError(null);
@@ -162,7 +165,7 @@ export function useTrip(tripId: string | undefined) {
       timer.current = setTimeout(load, 250);
     };
     const ch = s.channel(`trip-${tripId}`);
-    for (const table of ["meals", "events", "trip_people", "ideas", "votes", "meal_proposals", "comments"]) {
+    for (const table of ["meals", "events", "trip_people", "ideas", "votes", "meal_proposals", "comments", "drafts"]) {
       ch.on("postgres_changes", { event: "*", schema: "public", table, filter: `trip_id=eq.${tripId}` }, bump);
     }
     ch.on("postgres_changes", { event: "*", schema: "public", table: "person_blocks" }, bump);

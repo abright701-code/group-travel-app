@@ -117,3 +117,32 @@ test("owners see ticket reminders; organizers see unowned events", async () => {
   t = todosFor({ ...base, isOrganizer: true, events: [ev({ owner_person_id: null, needs_tickets: false })] } as never, "2026-07-01");
   assert.equal(t.length, 0);
 });
+
+test("draft preview: meal changes, conflicts with naps and arrivals", async () => {
+  const { previewDay, draftMealRows, firstOpenTime } = await import("../lib/draft.ts");
+  const D2 = { breakfast: { on: true, time: "08:30" }, brunch: { on: false, time: "10:30" }, lunch: { on: true, time: "12:30" }, dinner: { on: true, time: "18:30" } };
+  const item = (p: object) => ({ id: Math.random().toString(), draft_id: "d", kind: "event", idea_id: "i1", event_id: null, day: "2026-07-18", start_time: "14:00", duration_minutes: 120, meal_type: null, meal_change: null, locked: false, created_at: "", ...p });
+  const ideas = [{ id: "i1", title: "Mini golf", suggested_by: "lee", duration_minutes: 120 }] as never[];
+  const people = [
+    { id: "charlie", name: "Charlie", arrive_at: null, leave_at: null },
+    { id: "jess", name: "Jess", arrive_at: "2026-07-18T15:00:00", leave_at: null },
+    { id: "priya", name: "Priya", arrive_at: "2026-07-18T15:00:00", leave_at: null },
+  ];
+  const blocks = [{ id: "b", person_id: "charlie", title: "Nap", start_time: "13:00", end_time: "15:00" }];
+  const out = previewDay({ day: "2026-07-18", tripId: "t", defaults: D2, meals: [], events: [], blocks, people, items: [item({})] as never[], ideas });
+  const golf = out.find((e) => e.kind === "draft_event")!;
+  assert.ok(golf.conflicts.some((c) => /Charlie's nap/.test(c)), golf.conflicts.join("|"));
+  assert.ok(golf.conflicts.some((c) => /Jess and Priya arrive partway/.test(c)), golf.conflicts.join("|"));
+  assert.ok(out.some((e) => e.kind === "arrive" && /Jess and Priya arrive/.test(e.title)));
+
+  // Combine into brunch
+  const rows = draftMealRows([], [item({ kind: "meal_change", meal_type: "brunch", meal_change: { combine: true, time: "10:30" } })] as never[], "t");
+  const brunchDay = previewDay({ day: "2026-07-18", tripId: "t", defaults: D2, meals: [], events: [], blocks: [], people: [], items: [item({ kind: "meal_change", meal_type: "brunch", meal_change: { combine: true } })] as never[], ideas });
+  assert.deepEqual(brunchDay.filter((e) => e.kind.includes("meal")).map((e) => e.mealType), ["brunch", "dinner"]);
+  assert.equal(rows.find((r) => r.meal_type === "brunch")!.enabled, true);
+
+  // First open time skips breakfast and lunch
+  const plain = previewDay({ day: "2026-07-18", tripId: "t", defaults: D2, meals: [], events: [], blocks: [], people: [], items: [], ideas });
+  assert.equal(firstOpenTime(plain, 120), "09:30"); // breakfast ends 9:30, lunch at 12:30
+  assert.equal(firstOpenTime(plain, 240), "13:30");
+});
