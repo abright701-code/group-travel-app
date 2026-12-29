@@ -146,3 +146,40 @@ test("draft preview: meal changes, conflicts with naps and arrivals", async () =
   assert.equal(firstOpenTime(plain, 120), "09:30"); // breakfast ends 9:30, lunch at 12:30
   assert.equal(firstOpenTime(plain, 240), "13:30");
 });
+
+test("grocery list: exact-name merge, units, hand merges, skipped meals", async () => {
+  const { buildList, fmtAmount, guessCategory } = await import("../lib/groceries.ts");
+  const meals = [
+    row({ id: "tacos", title: "Taco night", mode: "cook", day: "2026-07-18" }),
+    row({ id: "mac", title: "Mac and cheese", mode: "cook", day: "2026-07-19" }),
+    row({ id: "gone", title: "Skipped", mode: "cook", enabled: false }),
+    row({ id: "out", title: "Pizza place", mode: "eat_out" }),
+  ];
+  const ing = (meal_id: string, name: string, amount: number | null, unit: string | null) => ({ id: Math.random().toString(), meal_id, name, amount, unit, form: null });
+  const ingredients = [
+    ing("tacos", "Cheddar", 1, "cup"), ing("mac", "cheddar ", 1, "cups"), ing("mac", "Cheddar", 8, "oz"),
+    ing("tacos", "Shredded cheddar", 2, "cup"), ing("tacos", "Limes", 4, null), ing("gone", "Limes", 10, null), ing("out", "Bread", 1, null),
+    ing("mac", "Salt", null, null),
+  ];
+  const extras = [{ id: "e1", trip_id: "t", name: "Coffee", amount: 2, unit: "bags", added_by: "ben", created_at: "" }];
+  let list = buildList(meals, ingredients, extras, []);
+  const ched = list.find((l) => l.key === "cheddar")!;
+  assert.deepEqual(ched.amounts.map(fmtAmount), ["2 cups", "8 oz"]);
+  assert.deepEqual(ched.sources.map((s) => s.kind === "meal" && s.label), ["Taco night · Sat", "Mac and cheese · Sun"]);
+  assert.equal(list.find((l) => l.key === "limes")!.amounts[0].qty, 4, "skipped meal left out");
+  assert.ok(!list.some((l) => l.key === "bread"), "eating-out meal left out");
+  assert.equal(fmtAmount(list.find((l) => l.key === "salt")!.amounts[0]), "needed");
+  assert.equal(fmtAmount(list.find((l) => l.key === "coffee")!.amounts[0]), "2 bags");
+  // Merge "shredded cheddar" into "cheddar" by hand; the checked state follows the line it joined
+  list = buildList(meals, ingredients, extras, [
+    { trip_id: "t", item_key: "shredded cheddar", checked: false, merged_into: "cheddar", category: null, checked_by: null, checked_at: null },
+    { trip_id: "t", item_key: "cheddar", checked: true, merged_into: null, category: "Dairy and eggs", checked_by: "ann", checked_at: null },
+  ]);
+  const m = list.find((l) => l.key === "cheddar")!;
+  assert.ok(!list.some((l) => l.key === "shredded cheddar"));
+  assert.deepEqual(m.amounts.map(fmtAmount), ["2 cups", "8 oz", "2 cups shredded cheddar"]);
+  assert.deepEqual(m.mergedKeys, ["shredded cheddar"]);
+  assert.equal(m.checked, true);
+  assert.equal(guessCategory("Avocados"), "Produce");
+  assert.equal(guessCategory("Paper towels"), "Household");
+});

@@ -22,6 +22,7 @@ export default function Home() {
   const [now, setNow] = useState<Now | null>(null);
   const [requests, setRequests] = useState<HRequest[]>([]);
   const [tick, setTick] = useState(0);
+  const [showPast, setShowPast] = useState(false);
 
   useEffect(() => {
     if (!auth.ok || !auth.personId) return;
@@ -91,9 +92,10 @@ export default function Home() {
   if (!auth.ok || trips === null) return <main className="page"><Spinner /></main>;
 
   const today = localToday();
-  const invites = trips.filter((t) => t.myStatus === "invited");
+  const invites = trips.filter((t) => t.myStatus === "invited" && t.end_date >= today);
   const joined = trips.filter((t) => t.myStatus !== "invited");
-  const upcoming = joined.filter((t) => t.start_date > today);
+  // Anything not finished yet: upcoming, plus any trip underway that isn't the one shown in "Happening now"
+  const upcoming = joined.filter((t) => t.end_date >= today && t.id !== now?.trip.id);
   const past = joined.filter((t) => t.end_date < today).reverse();
 
   async function respondTrip(id: string, accept: boolean) {
@@ -187,8 +189,13 @@ export default function Home() {
           </div>
         )}
 
-        {past.length > 0 && <div className="label" style={{ marginTop: 4 }}>Past trips</div>}
-        {past.map((t) => <TripCard key={t.id} t={t} />)}
+        {past.length > 0 && (
+          <button type="button" className="past-toggle" aria-expanded={showPast} onClick={() => setShowPast((v) => !v)}>
+            <span className="grow">Previous trips <span className="past-count">{past.length}</span></span>
+            <span style={{ display: "flex", transform: showPast ? "rotate(-90deg)" : "rotate(90deg)", transition: "transform .2s" }}><IconChevron size={18} color="#5C675E" /></span>
+          </button>
+        )}
+        {showPast && past.map((t) => <TripCard key={t.id} t={t} />)}
       </div>
       <Link href="/trips/new" className="fab"><IconPlus size={20} color="#fff" width={2.2} />New trip</Link>
     </main>
