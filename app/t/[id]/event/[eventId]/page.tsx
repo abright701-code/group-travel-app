@@ -141,6 +141,12 @@ export default function EventPage() {
           {e.notes && <div style={{ padding: "10px 0", whiteSpace: "pre-wrap" }}>{e.notes}</div>}
         </div>
 
+        {(e.needs_tickets || e.cost_per_person_cents != null) && (
+          <Link className="btn soft" href={`/t/${data.trip.id}/expense/new?event=${e.id}&title=${encodeURIComponent(`${e.title}${e.needs_tickets ? " tickets" : ""}`)}&people=${going.map((m) => m.id).join(",")}${e.cost_per_person_cents != null ? `&amount=${((e.cost_per_person_cents * going.length) / 100).toFixed(2)}` : ""}`}>
+            <IconWallet size={18} />{e.needs_tickets ? "Log the ticket cost" : "Log the cost"}
+          </Link>
+        )}
+
         <Comments type="event" id={e.id} />
       </div>
 
@@ -151,7 +157,7 @@ export default function EventPage() {
       {editing && <EditEventSheet event={e} onClose={() => setEditing(false)} onSaved={async () => { setEditing(false); await reload(); toast("Saved"); }} />}
       {handing && <PickPersonSheet title="Hand it off to" exclude={owner?.id} onClose={() => setHanding(false)}
         onPick={(p) => { setHanding(false); patch({ owner_person_id: p.id }, `${p.name} owns it now`); }} />}
-      {buying && <PickPersonSheet title="Who's holding the tickets?" note="Money logging comes in a later round. For now this marks them bought." preselect={me ?? undefined} onClose={() => setBuying(false)}
+      {buying && <PickPersonSheet title="Who's holding the tickets?" note="After this, log the cost from this page so it lands on the right people." preselect={me ?? undefined} onClose={() => setBuying(false)}
         onPick={(p) => { setBuying(false); patch({ ticket_status: "bought", ticket_holder_id: p.id }, "Tickets marked bought"); }} />}
       {toastNode}
     </main>

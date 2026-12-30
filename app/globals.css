@@ -256,3 +256,17 @@ input[type="date"]::-webkit-date-and-time-value, input[type="time"]::-webkit-dat
 .progress > span { display: block; height: 100%; background: var(--sage); border-radius: 4px; transition: width .25s; }
 .link-btn { border: 0; background: none; padding: 6px 0; font: inherit; font-weight: 700; color: var(--sage-ink); cursor: pointer; }
 .shopper-empty { width: 38px; height: 38px; border-radius: 19px; flex: none; display: flex; align-items: center; justify-content: center; background: var(--oat); color: var(--muted); font-weight: 800; box-shadow: inset 0 0 0 1.5px var(--line); }
+
+/* Money */
+.amount-input { width: 100%; border: 0; background: transparent; text-align: center; font: inherit; font-family: var(--font-display, inherit); font-size: 44px; font-weight: 800; color: var(--ink); padding: 4px 0; outline: none; }
+.amount-input::placeholder { color: #B9BFB5; }
+.person-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px 0 4px; border: 0; border-radius: 20px; background: var(--oat); box-shadow: inset 0 0 0 1.5px var(--line); font: inherit; font-weight: 700; font-size: 14px; color: var(--ink); cursor: pointer; }
+.person-chip.on { background: var(--leaf); box-shadow: inset 0 0 0 1.5px #B9D3A8; color: var(--sage-ink); }
+.person-chip.out { opacity: 0.55; text-decoration: line-through; }
+.person-chip .small { color: var(--muted); font-weight: 600; text-decoration: none; }
+.bal { font-weight: 800; font-size: 14px; color: var(--muted); white-space: nowrap; }
+.bal.plus { color: var(--sage-ink); }
+.bal.minus { color: var(--apricot-ink); }
+.btn.pay { color: #fff; text-decoration: none; }
+.btn.pay.venmo { background: #3D95CE; }
+.btn.pay.cashapp { background: #1F9D4C; }

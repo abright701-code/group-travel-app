@@ -287,6 +287,11 @@ export default function MealPage() {
             <div className="label">How it's paid</div>
             <Seg value={payMode} onChange={setPayMode} options={[{ value: "each_household", label: "Each household" }, { value: "one_payer", label: "One payer" }]} />
             <div className="sub">{payMode === "each_household" ? "Each household pays its own bill. Nothing goes on the trip balances." : "One person pays and logs it as an expense, split by household."}</div>
+            {payMode === "one_payer" && row?.id && (
+              <Link className="btn soft" href={`/t/${trip.id}/expense/new?meal=${row.id}&title=${encodeURIComponent(rest.name || row.restaurant_name || row.title || "Dinner out")}&exclude=${data.members.filter((m) => !eaterIds.includes(m.id)).map((m) => m.id).join(",")}`}>
+                Log the bill
+              </Link>
+            )}
           </div>
         )}
 

@@ -179,7 +179,7 @@ export default function GroceriesPage() {
               </button>
             );
           })}
-          <div className="sub">Grocery receipts go to the shared pot. Splitting by household comes with the Money tab.</div>
+          <div className="sub">Grocery receipts go to the shared pot and split by household shares on the Money tab.</div>
         </section>
       </div>
 

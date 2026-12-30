@@ -183,3 +183,47 @@ test("grocery list: exact-name merge, units, hand merges, skipped meals", async 
   assert.equal(guessCategory("Avocados"), "Produce");
   assert.equal(guessCategory("Paper towels"), "Household");
 });
+
+test("money: weighted household split, assigned costs, exclusions, settle-up", async () => {
+  const { allocate, splitExpense, balances, settleUp, landsOn, evenly, usd } = await import("../lib/money.ts");
+  // Rivera: 2 adults. Okafor: 2 adults + a 3-year-old (0.5). Ben solo. Jess and Priya: 2 adults.
+  const mk = (id: string, h: string, w = 1) => ({ id, name: id, household_id: h, weight: w });
+  const members = [mk("alex", "riv"), mk("sam", "riv"), mk("dana", "oka"), mk("mia", "oka"), mk("theo", "oka", 0.5), mk("ben", "ben"), mk("jess", "jp"), mk("priya", "jp")];
+  const groups = ["riv", "oka", "ben", "jp"].map((h) => ({ key: h, household_id: h, name: h, members: members.filter((m) => m.household_id === h) }));
+  const ex = (p: object) => ({ id: Math.random().toString(36).slice(2), trip_id: "t", title: "x", amount_cents: 0, paid_by: "alex", split_mode: "shared", excluded_ids: [], meal_id: null, event_id: null, is_groceries: false, receipt_path: null, created_by: null, spent_on: null, created_at: "", ...p }) as never;
+
+  // Parts always add up exactly
+  const a = allocate(1000, [{ id: "a", w: 1 }, { id: "b", w: 1 }, { id: "c", w: 1 }]);
+  assert.equal([...a.values()].reduce((n, x) => n + x, 0), 1000);
+
+  // $750 rental over 7.5 shares = $100 a share; Okafor owes 2.5 shares
+  const rental = ex({ amount_cents: 75000, paid_by: "dana" });
+  const rentalSplit = splitExpense(rental, members, []);
+  assert.equal(rentalSplit.get("theo")!.shared, 5000);
+  // Tickets for 6 people, $32 each, not weighted (Theo's ticket is the full $32)
+  const ids = ["alex", "sam", "dana", "mia", "theo", "ben"];
+  const tickets = ex({ id: "tix", amount_cents: 19200, paid_by: "ben", split_mode: "people" });
+  const tShares = [...evenly(19200, ids)].map(([person_id, amount_cents]) => ({ expense_id: "tix", person_id, amount_cents }));
+  const lo = landsOn(tickets, members, tShares, groups);
+  assert.deepEqual(lo.map((l) => l.amount), [6400, 9600, 3200, 0]);
+  // Dinner with Theo left out, plus a $20 exact charge for Ben's extra order
+  const dinner = ex({ id: "din", amount_cents: 16000, paid_by: "jess", excluded_ids: ["theo"] });
+  const dShares = [{ expense_id: "din", person_id: "ben", amount_cents: 2000 }];
+  const d = splitExpense(dinner, members, dShares);
+  assert.equal(d.get("theo"), undefined);
+  assert.equal(d.get("ben")!.exact + d.get("ben")!.shared, 2000 + 2000);   // $140 over 7 shares = $20 each
+
+  const lines = balances(groups, members, [rental, tickets, dinner], [...tShares, ...dShares], []);
+  assert.equal(lines.reduce((n, l) => n + l.balance, 0), 0, "balances net to zero");
+  const by = Object.fromEntries(lines.map((l) => [l.key, l.balance]));
+  // Rivera: rental 200 + tickets 64 + dinner 40 = 304 owed, paid 0
+  assert.equal(by.riv, -30400);
+  const pays = settleUp(lines);
+  assert.ok(pays.length <= 3, "at most households - 1 payments");
+  // Applying the payments as settlements squares everyone
+  const settled = balances(groups, members, [rental, tickets, dinner], [...tShares, ...dShares],
+    pays.map((p, i) => ({ id: String(i), trip_id: "t", from_household: p.from, to_household: p.to, amount_cents: p.amount, marked_by: null, created_at: "" })));
+  assert.ok(settled.every((l) => l.balance === 0));
+  assert.equal(usd(42400), "$424");
+  assert.equal(usd(-1250), "-$12.50");
+});
